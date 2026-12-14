@@ -344,7 +344,7 @@ class LibraryView(Gtk.Box):
         self, tracks: list[Track], *, refresh_on_download_change: bool = False
     ) -> None:
         listbox = Gtk.ListBox()
-        listbox.add_css_class("boxed-list")
+        listbox.add_css_class("cadence-track-list")
         listbox.set_selection_mode(Gtk.SelectionMode.NONE)
         listbox.connect(
             "row-activated",

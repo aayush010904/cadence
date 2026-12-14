@@ -81,7 +81,6 @@ def make_art_box(
     frame.set_hexpand(False)
     frame.set_vexpand(False)
     frame.add_css_class("cover-art")
-    frame.add_css_class("card")
     frame.set_overflow(Gtk.Overflow.HIDDEN)
 
     stack = Gtk.Stack()
@@ -1042,7 +1041,7 @@ class DetailView(Gtk.Box):
             return
 
         listbox = Gtk.ListBox()
-        listbox.add_css_class("boxed-list")
+        listbox.add_css_class("cadence-track-list")
         listbox.set_selection_mode(Gtk.SelectionMode.NONE)
 
         def _on_row_activated(_lb: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:

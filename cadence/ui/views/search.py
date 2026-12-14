@@ -1,7 +1,8 @@
-"""Debounced Search view with category filter chips."""
+"""Debounced Search view with borderless pill search bar and category filter chips."""
 
 from __future__ import annotations
 
+import logging
 from typing import Callable
 
 import gi
@@ -19,6 +20,8 @@ from cadence.core.workers import WorkerPool
 from cadence.core.ytm_client import AuthExpiredError, NetworkOfflineError, YTMClient
 from cadence.ui.artwork import ArtworkCache
 from cadence.ui.views.detail import make_media_card, make_track_row
+
+logger = logging.getLogger("cadence.ui.search")
 
 _FILTERS: list[tuple[str | None, str]] = [
     (None, "All"),
@@ -51,6 +54,8 @@ class SearchView(Gtk.Box):
         on_toast: Callable[[str], None],
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.set_hexpand(True)
+        self.set_vexpand(True)
 
         self._ytm_client = ytm_client
         self._storage = storage
@@ -70,6 +75,7 @@ class SearchView(Gtk.Box):
         self._active_filter: str | None = None
         self._debounce_id: int | None = None
         self._generation = 0
+        self._last_executed_key: tuple[str, str | None] | None = None
         self._syncing_chips = False
         self._filter_buttons: list[tuple[str | None, Gtk.ToggleButton]] = []
 
@@ -77,27 +83,39 @@ class SearchView(Gtk.Box):
         self._show_initial_prompt()
 
     def _build_ui(self) -> None:
-        top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        top_box.set_margin_top(14)
-        top_box.set_margin_bottom(10)
-        top_box.set_margin_start(18)
-        top_box.set_margin_end(18)
+        top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        top_box.set_margin_top(18)
+        top_box.set_margin_bottom(8)
+        top_box.set_margin_start(22)
+        top_box.set_margin_end(22)
 
         clamp_top = Adw.Clamp()
         clamp_top.set_maximum_size(860)
-        top_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        top_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
 
+        entry_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         self._search_entry = Gtk.SearchEntry()
+        self._search_entry.set_hexpand(True)
         self._search_entry.set_placeholder_text("Search songs, albums, artists, playlists…")
+        self._search_entry.add_css_class("cadence-search-entry")
         self._search_entry.connect("search-changed", self._on_search_changed)
-        self._search_entry.connect("activate", lambda _e: self._execute_search())
-        top_inner.append(self._search_entry)
+        self._search_entry.connect("activate", lambda _e: self._execute_search(force=True))
+        entry_row.append(self._search_entry)
 
-        chips_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        search_btn = Gtk.Button(label="Search")
+        search_btn.add_css_class("suggested-action")
+        search_btn.add_css_class("pill")
+        search_btn.set_valign(Gtk.Align.CENTER)
+        search_btn.connect("clicked", lambda _b: self._execute_search(force=True))
+        entry_row.append(search_btn)
+        top_inner.append(entry_row)
+
+        chips_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         chips_box.set_halign(Gtk.Align.START)
         for fval, flabel in _FILTERS:
             btn = Gtk.ToggleButton(label=flabel)
             btn.add_css_class("pill")
+            btn.add_css_class("cadence-filter-chip")
             btn.set_active(fval is None)
             btn.connect("toggled", self._on_chip_toggled, fval)
             chips_box.append(btn)
@@ -107,7 +125,6 @@ class SearchView(Gtk.Box):
         clamp_top.set_child(top_inner)
         top_box.append(clamp_top)
         self.append(top_box)
-        self.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
 
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
@@ -115,10 +132,10 @@ class SearchView(Gtk.Box):
 
         clamp = Adw.Clamp()
         clamp.set_maximum_size(1020)
-        clamp.set_margin_top(16)
+        clamp.set_margin_top(12)
         clamp.set_margin_bottom(28)
-        clamp.set_margin_start(18)
-        clamp.set_margin_end(18)
+        clamp.set_margin_start(22)
+        clamp.set_margin_end(22)
 
         self._results_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         clamp.set_child(self._results_box)
@@ -126,7 +143,7 @@ class SearchView(Gtk.Box):
         self.append(scroll)
 
     def focus_entry(self) -> None:
-        self._search_entry.grab_focus()
+        GLib.idle_add(self._search_entry.grab_focus)
 
     def _clear_results(self) -> None:
         while True:
@@ -154,7 +171,7 @@ class SearchView(Gtk.Box):
         finally:
             self._syncing_chips = False
         if self._search_entry.get_text().strip():
-            self._execute_search()
+            self._execute_search(force=True)
 
     def _on_search_changed(self, _entry: Gtk.SearchEntry) -> None:
         if self._debounce_id is not None:
@@ -164,30 +181,42 @@ class SearchView(Gtk.Box):
         query = self._search_entry.get_text().strip()
         if not query:
             self._generation += 1
+            self._last_executed_key = None
+            self._worker_pool.cancel_key_generation("search-query")
             self._show_initial_prompt()
+            return
+
+        if (query, self._active_filter) == self._last_executed_key:
             return
 
         def _fire() -> bool:
             self._debounce_id = None
-            self._execute_search()
+            self._execute_search(force=False)
             return False
 
-        self._debounce_id = GLib.timeout_add(350, _fire)
+        self._debounce_id = GLib.timeout_add(250, _fire)
 
-    def _execute_search(self) -> None:
+    def _execute_search(self, *, force: bool = False) -> None:
         if self._debounce_id is not None:
             GLib.source_remove(self._debounce_id)
             self._debounce_id = None
 
         query = self._search_entry.get_text().strip()
         if not query:
+            self._last_executed_key = None
             self._show_initial_prompt()
             return
 
+        filter_type = self._active_filter
+        key = (query, filter_type)
+        if not force and key == self._last_executed_key:
+            return
+
+        self._last_executed_key = key
         self._generation += 1
         gen = self._generation
-        filter_type = self._active_filter
         self._worker_pool.cancel_key_generation("search-query")
+        logger.debug("Executing search query=%r filter=%r gen=%d", query, filter_type, gen)
 
         self._clear_results()
         spinner = Gtk.Spinner()
@@ -205,6 +234,7 @@ class SearchView(Gtk.Box):
         def _err(exc: Exception) -> None:
             if gen != self._generation:
                 return
+            logger.warning("Search failed for %r: %s", query, exc)
             self._render_error(exc)
 
         self._worker_pool.submit(
@@ -233,7 +263,7 @@ class SearchView(Gtk.Box):
             self._results_box.append(lbl)
 
             listbox = Gtk.ListBox()
-            listbox.add_css_class("boxed-list")
+            listbox.add_css_class("cadence-track-list")
             listbox.set_selection_mode(Gtk.SelectionMode.NONE)
             listbox.connect(
                 "row-activated",

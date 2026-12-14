@@ -13,6 +13,7 @@ dependencies = [
     "ytmusicapi",
     "yt-dlp",
     "requests",
+    "secretstorage",
 ]
 
 [project.optional-dependencies]

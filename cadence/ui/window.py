@@ -168,13 +168,14 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._left_paned.set_resize_start_child(False)
         self._left_paned.set_shrink_start_child(False)
         self._left_paned.set_resize_end_child(True)
-        self._left_paned.set_shrink_end_child(False)
-        self._left_paned.set_position(210)
+        self._left_paned.set_shrink_end_child(True)
+        self._left_paned.set_position(200)
 
         # Left Navigation Sidebar
         self._sidebar_scroll = Gtk.ScrolledWindow()
         self._sidebar_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self._sidebar_scroll.set_size_request(165, -1)
+        self._sidebar_scroll.set_size_request(150, -1)
+        self._sidebar_scroll.add_css_class("cadence-sidebar")
 
         self._nav_list = Gtk.ListBox()
         self._nav_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
@@ -187,11 +188,11 @@ class CadenceWindow(Adw.ApplicationWindow):
         lib_header = Gtk.ListBoxRow()
         lib_header.set_selectable(False)
         lib_header.set_activatable(False)
-        lib_lbl = Gtk.Label(label="LIBRARY")
+        lib_lbl = Gtk.Label(label="Library")
         lib_lbl.set_xalign(0.0)
         lib_lbl.add_css_class("dim-label")
-        lib_lbl.add_css_class("caption")
-        lib_lbl.set_margin_top(12)
+        lib_lbl.add_css_class("caption-heading")
+        lib_lbl.set_margin_top(14)
         lib_lbl.set_margin_bottom(4)
         lib_lbl.set_margin_start(12)
         lib_header.set_child(lib_lbl)
@@ -207,13 +208,13 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._right_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         self._right_paned.set_wide_handle(True)
         self._right_paned.set_resize_start_child(True)
-        self._right_paned.set_shrink_start_child(False)
+        self._right_paned.set_shrink_start_child(True)
         self._right_paned.set_resize_end_child(False)
         self._right_paned.set_shrink_end_child(False)
-        self._right_paned.set_position(680)
+        self._right_paned.set_position(720)
 
         content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        content_box.set_size_request(340, -1)
+        content_box.set_size_request(280, -1)
 
         self._offline_banner = Adw.Banner()
         self._offline_banner.set_title("You're offline — only Downloads are available")
@@ -248,7 +249,8 @@ class CadenceWindow(Adw.ApplicationWindow):
             worker_pool=self._worker_pool,
             settings=self._settings,
         )
-        self._queue_lyrics_pane.set_size_request(240, -1)
+        self._queue_lyrics_pane.add_css_class("cadence-side-pane")
+        self._queue_lyrics_pane.set_size_request(220, -1)
         self._right_paned.set_end_child(self._queue_lyrics_pane)
 
         self._left_paned.set_end_child(self._right_paned)
@@ -302,6 +304,14 @@ class CadenceWindow(Adw.ApplicationWindow):
             return True
         if keyval == Gdk.KEY_Left and (state & Gdk.ModifierType.ALT_MASK):
             self.navigate_back()
+            return True
+        if (state & Gdk.ModifierType.CONTROL_MASK) and keyval in (
+            Gdk.KEY_k,
+            Gdk.KEY_K,
+            Gdk.KEY_f,
+            Gdk.KEY_F,
+        ):
+            self._select_section("search", record_history=True)
             return True
         return False
 

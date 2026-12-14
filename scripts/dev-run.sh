@@ -7,7 +7,9 @@ cd "$ROOT_DIR"
 if [[ ! -d ".venv" ]]; then
   python3 -m venv --system-site-packages .venv
   .venv/bin/pip install --upgrade pip
-  .venv/bin/pip install ytmusicapi yt-dlp requests pytest
+  .venv/bin/pip install ytmusicapi yt-dlp requests secretstorage pytest
+elif ! .venv/bin/python -c "import secretstorage" >/dev/null 2>&1; then
+  .venv/bin/pip install -q secretstorage || true
 fi
 
 if [[ ! -f "build/build.ninja" ]]; then

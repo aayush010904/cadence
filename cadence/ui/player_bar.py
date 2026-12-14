@@ -71,7 +71,7 @@ class PlayerBar(Gtk.Box):
         info_btn.add_css_class("cadence-player-info-btn")
         info_btn.set_tooltip_text("Expand Now Playing")
         info_btn.set_valign(Gtk.Align.CENTER)
-        info_btn.set_size_request(200, -1)
+        info_btn.set_size_request(170, -1)
         info_btn.connect("clicked", self._on_expand_clicked)
 
         info_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -84,7 +84,6 @@ class PlayerBar(Gtk.Box):
         art_frame.set_hexpand(False)
         art_frame.set_vexpand(False)
         art_frame.add_css_class("cover-art-sm")
-        art_frame.add_css_class("card")
         art_frame.set_overflow(Gtk.Overflow.HIDDEN)
 
         self._art_stack = Gtk.Stack()

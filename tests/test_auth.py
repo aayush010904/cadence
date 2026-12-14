@@ -195,6 +195,12 @@ def test_import_from_netscape_file_and_chromium_success(
     def fake_extract(browser_name: str, profile: str | None = None, logger=None):
         called.append(browser_name)
         assert profile == str(chromium_dir)
+        assert logger is not None
+        logger.info("Extracting cookies")
+        logger.debug("Debug message")
+        logger.warning("Warning message", only_once=True)
+        logger.error("Error message")
+        assert logger.progress_bar() is None
         return fake_jar
 
     monkeypatch.setattr("yt_dlp.cookies.extract_cookies_from_browser", fake_extract)

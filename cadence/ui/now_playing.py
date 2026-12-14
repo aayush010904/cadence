@@ -132,7 +132,6 @@ class NowPlayingView(Gtk.Overlay):
         art_frame.set_hexpand(False)
         art_frame.set_vexpand(False)
         art_frame.add_css_class("cadence-hero-art")
-        art_frame.add_css_class("card")
         art_frame.set_overflow(Gtk.Overflow.HIDDEN)
 
         self._art_stack = Gtk.Stack()

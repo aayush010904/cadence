@@ -1,11 +1,52 @@
-/* Cadence — BitChord-Inspired + Native GNOME Libadwaita Stylesheet */
+/* Cadence — Borderless Minimal + Native GNOME Libadwaita Stylesheet */
 
-/* Compact frosted bottom player bar */
+/* Seamless draggable paned splitters (zero harsh vertical lines) */
+paned > separator {
+  background-color: transparent;
+  min-width: 6px;
+  min-height: 6px;
+  border: none;
+  box-shadow: none;
+}
+
+/* Borderless translucent top header bar */
+.cadence-frosted-header {
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+/* Subtle tonal surfaces for left sidebar & right queue/lyrics pane */
+.cadence-sidebar {
+  background-color: color-mix(in srgb, var(--window-bg-color) 96%, var(--window-fg-color) 4%);
+  border: none;
+}
+
+.cadence-sidebar .navigation-sidebar {
+  background-color: transparent;
+  padding: 6px 8px;
+}
+
+.cadence-sidebar .navigation-sidebar > row {
+  border-radius: 10px;
+  margin-bottom: 2px;
+  transition: background-color 160ms ease;
+}
+
+.cadence-side-pane {
+  background-color: color-mix(in srgb, var(--window-bg-color) 96%, var(--window-fg-color) 4%);
+  border: none;
+}
+
+/* Floating borderless compact bottom player dock */
 .cadence-player-bar {
-  padding: 4px 12px;
-  min-height: 58px;
-  background-color: color-mix(in srgb, var(--window-bg-color) 88%, transparent);
-  border-top: 1px solid color-mix(in srgb, var(--border-color, rgba(127, 127, 127, 0.3)) 70%, transparent);
+  margin: 0 10px 8px 10px;
+  padding: 6px 14px;
+  min-height: 54px;
+  border-radius: 16px;
+  background-color: color-mix(in srgb, var(--card-bg-color) 92%, transparent);
+  border: none;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
   transition: background-color 220ms ease;
 }
 
@@ -19,14 +60,67 @@
   padding-bottom: 2px;
 }
 
+.cadence-compact-scale trough {
+  min-height: 4px;
+  border-radius: 9999px;
+}
+
 .cover-art-sm {
   border-radius: 8px;
+}
+
+/* Borderless pill search bar & filter chips */
+.cadence-search-entry {
+  border-radius: 9999px;
+  min-height: 42px;
+  padding: 0 14px;
+  background-color: color-mix(in srgb, var(--card-bg-color) 94%, var(--window-fg-color) 6%);
+  border: none;
+  box-shadow: none;
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.cadence-search-entry:focus-within {
+  box-shadow: 0 0 0 2px var(--accent-bg-color);
+}
+
+.cadence-filter-chip {
+  border: none;
+  box-shadow: none;
+  background-color: color-mix(in srgb, var(--card-bg-color) 85%, transparent);
+  padding: 4px 14px;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.cadence-filter-chip:checked {
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+}
+
+/* Borderless track lists (soft hover tint, zero outer frame) */
+.cadence-track-list {
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.cadence-track-list > row {
+  background-color: transparent;
+  border: none;
+  border-radius: 12px;
+  margin-bottom: 2px;
+  padding: 2px 4px;
+  transition: background-color 160ms ease;
+}
+
+.cadence-track-list > row:hover {
+  background-color: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
 }
 
 /* Expandable Metrolist-inspired Now Playing view */
 .cadence-hero-art {
   border-radius: 22px;
-  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.34);
 }
 
 .cadence-metrolist-play-btn {
@@ -61,43 +155,51 @@
 }
 
 .cadence-np-panel {
-  border-radius: 18px;
-  background-color: color-mix(in srgb, var(--window-bg-color) 62%, transparent);
-  border: 1px solid color-mix(in srgb, var(--border-color, rgba(127, 127, 127, 0.25)) 55%, transparent);
+  border-radius: 22px;
+  background-color: color-mix(in srgb, var(--window-bg-color) 52%, transparent);
+  border: none;
 }
 
-/* Translucent header bar surface */
-.cadence-frosted-header {
-  background-color: color-mix(in srgb, var(--headerbar-bg-color) 84%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--border-color, rgba(127, 127, 127, 0.25)) 55%, transparent);
-}
-
-/* OLED True Black theme mode */
+/* OLED True Black theme mode (borderless tonal elevation) */
 .oled-mode {
   background-color: #000000;
 }
 
+.oled-mode .cadence-sidebar,
+.oled-mode .cadence-side-pane {
+  background-color: #0a0a0e;
+  border: none;
+}
+
 .oled-mode .cadence-player-bar {
-  background-color: rgba(15, 15, 18, 0.94);
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: rgba(20, 20, 25, 0.94);
+  border: none;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);
 }
 
 .oled-mode .cadence-frosted-header {
-  background-color: rgba(10, 10, 14, 0.90);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background-color: transparent;
+  border: none;
+}
+
+.oled-mode .cadence-search-entry {
+  background-color: #141419;
 }
 
 .oled-mode .cadence-surface,
 .oled-mode .card,
-.oled-mode .album-card,
 .oled-mode .cadence-card {
-  background-color: #0f0f12;
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  background-color: #101015;
+  border: none;
 }
 
-.oled-mode .navigation-sidebar {
-  background-color: #09090c;
-  border-right: 1px solid rgba(255, 255, 255, 0.07);
+.oled-mode .album-card {
+  background-color: transparent;
+  border: none;
+}
+
+.oled-mode .album-card:hover {
+  background-color: #14141a;
 }
 
 /* Ambient artwork tint surface (uses dynamic CSS var) */
@@ -106,20 +208,24 @@
   transition: background-color 350ms ease;
 }
 
-/* Cards & Rounded Album Covers */
+/* Borderless Cards & Rounded Album Covers */
 .cadence-card,
 .album-card {
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 10px;
+  background-color: transparent;
+  border: none;
+  box-shadow: none;
   transition: background-color 180ms ease;
 }
 
 .album-card:hover {
-  background-color: color-mix(in srgb, var(--card-bg-color) 90%, var(--accent-bg-color) 10%);
+  background-color: color-mix(in srgb, var(--window-fg-color) 6%, transparent);
 }
 
 .cover-art {
-  border-radius: 12px;
+  border-radius: 14px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14);
 }
 
 /* Floating play button on album cards */
@@ -129,7 +235,7 @@
   min-height: 38px;
   background-color: var(--accent-bg-color);
   color: var(--accent-fg-color);
-  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.32);
   transition: transform 150ms ease, opacity 150ms ease;
 }
 
@@ -142,7 +248,7 @@
   font-size: 15pt;
   font-weight: 600;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: 10px;
   transition: opacity 220ms ease, color 220ms ease, font-size 220ms ease;
 }
 
@@ -164,6 +270,6 @@
 
 /* Loading skeleton placeholders */
 .skeleton-box {
-  border-radius: 12px;
-  background-color: color-mix(in srgb, var(--card-bg-color) 75%, rgba(127, 127, 127, 0.22));
+  border-radius: 14px;
+  background-color: color-mix(in srgb, var(--window-fg-color) 8%, transparent);
 }

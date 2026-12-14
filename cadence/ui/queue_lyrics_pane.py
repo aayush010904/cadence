@@ -65,7 +65,7 @@ class QueueLyricsPane(Gtk.Box):
         settings: Gio.Settings | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.set_size_request(300, -1)
+        self.set_size_request(220, -1)
 
         self._player = player
         self._lyrics_service = lyrics_service
@@ -100,10 +100,9 @@ class QueueLyricsPane(Gtk.Box):
 
         self._switcher = Adw.ViewSwitcher()
         self._switcher.set_stack(self._view_stack)
-        self._switcher.set_policy(Adw.ViewSwitcherPolicy.WIDE)
+        self._switcher.set_policy(Adw.ViewSwitcherPolicy.NARROW)
         header_box.append(self._switcher)
         self.append(header_box)
-        self.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
 
         # --- Page 1: Up Next Queue ---
         queue_page = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -149,7 +148,6 @@ class QueueLyricsPane(Gtk.Box):
         controls.append(clear_btn)
 
         queue_page.append(controls)
-        queue_page.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
 
         queue_scroll = Gtk.ScrolledWindow()
         queue_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)

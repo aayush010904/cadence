@@ -17,7 +17,7 @@ if [[ ! -d ".venv" ]]; then
   python3 -m venv --system-site-packages .venv
   .venv/bin/pip install --upgrade pip
 fi
-.venv/bin/pip install -q ytmusicapi yt-dlp requests
+.venv/bin/pip install -q ytmusicapi yt-dlp requests secretstorage
 
 echo "==> Installing icons, GSettings schema, GResource, and desktop entry..."
 mkdir -p "$LOCAL_BIN" "$APP_DATA" "$APPS_DIR" "$ICONS_DIR" "$SCHEMAS_DIR"

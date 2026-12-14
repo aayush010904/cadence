@@ -569,14 +569,28 @@ def import_from_firefox(profile_dir: Path) -> AuthCredentials:
 
 
 class _SilentYDLLogger:
+    """No-op logger compatible with yt_dlp.cookies.YDLLogger interface."""
+
     def debug(self, msg: str) -> None:
         pass
 
-    def warning(self, msg: str) -> None:
+    def info(self, msg: str) -> None:
+        pass
+
+    def warning(self, msg: str, only_once: bool = False) -> None:
         pass
 
     def error(self, msg: str) -> None:
         pass
+
+    def stdout(self, msg: str) -> None:
+        pass
+
+    def stderr(self, msg: str) -> None:
+        pass
+
+    def progress_bar(self) -> None:
+        return None
 
 
 def _infer_chromium_browser_type(profile_dir: Path) -> str:
