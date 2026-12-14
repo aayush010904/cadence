@@ -33,8 +33,9 @@ def load_picture_async(
     stack: Gtk.Stack | None,
     url: str | None,
     artwork_cache: ArtworkCache,
+    size: int = 160,
 ) -> None:
-    """Populate a Gtk.Picture from ArtworkCache without blocking the UI thread."""
+    """Populate a Gtk.Picture from ArtworkCache bounded strictly to `size` px."""
     picture._expected_art_url = url  # type: ignore[attr-defined]
     if not url:
         if stack is not None:
@@ -43,7 +44,7 @@ def load_picture_async(
 
     cached = artwork_cache.get_cached_path(url)
     if cached is not None:
-        tex = ArtworkCache.load_texture(cached)
+        tex = ArtworkCache.load_scaled_texture(cached, size)
         if tex is not None:
             picture.set_paintable(tex)
             if stack is not None:
@@ -56,7 +57,7 @@ def load_picture_async(
     def _on_ready(path: Path) -> None:
         if getattr(picture, "_expected_art_url", None) != url:
             return
-        tex = ArtworkCache.load_texture(path)
+        tex = ArtworkCache.load_scaled_texture(path, size)
         if tex is not None:
             picture.set_paintable(tex)
             if stack is not None:
@@ -72,9 +73,13 @@ def make_art_box(
     artwork_cache: ArtworkCache,
     icon_name: str = "audio-x-generic-symbolic",
 ) -> Gtk.Box:
-    """Create a rounded artwork container with placeholder fallback."""
+    """Create a strictly fixed-size rounded artwork container with placeholder fallback."""
     frame = Gtk.Box()
     frame.set_size_request(size, size)
+    frame.set_halign(Gtk.Align.CENTER)
+    frame.set_valign(Gtk.Align.CENTER)
+    frame.set_hexpand(False)
+    frame.set_vexpand(False)
     frame.add_css_class("cover-art")
     frame.add_css_class("card")
     frame.set_overflow(Gtk.Overflow.HIDDEN)
@@ -94,7 +99,7 @@ def make_art_box(
     stack.add_named(picture, "image")
     frame.append(stack)
 
-    load_picture_async(picture, stack, url, artwork_cache)
+    load_picture_async(picture, stack, url, artwork_cache, size=size)
     return frame
 
 

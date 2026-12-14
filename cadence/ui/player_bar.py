@@ -1,4 +1,4 @@
-"""Persistent frosted bottom PlayerBar widget."""
+"""Compact frosted bottom PlayerBar widget with expand-to-Now-Playing support."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ from cadence.audio.player import AudioPlayer, PlaybackState
 from cadence.core.models import Track
 from cadence.ui.artwork import ArtworkCache
 
+_THUMB_SIZE = 44
+
 
 def format_duration(seconds: float) -> str:
     """Format seconds as M:SS or H:MM:SS."""
@@ -29,7 +31,7 @@ def format_duration(seconds: float) -> str:
 
 
 class PlayerBar(Gtk.Box):
-    """Persistent bottom playback bar with artwork, transport, seek, volume, and pane toggle."""
+    """Compact persistent bottom playback bar with strictly bounded 44x44 cover art."""
 
     def __init__(
         self,
@@ -38,14 +40,17 @@ class PlayerBar(Gtk.Box):
         artwork_cache: ArtworkCache,
         settings: Gio.Settings | None = None,
         on_toggle_pane: Callable[[bool], None] | None = None,
+        on_expand_now_playing: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.add_css_class("cadence-player-bar")
+        self.set_vexpand(False)
 
         self._player = player
         self._artwork_cache = artwork_cache
         self._settings = settings
         self._on_toggle_pane = on_toggle_pane
+        self._on_expand_now_playing = on_expand_now_playing
 
         self._seeking = False
         self._seek_debounce_id: int | None = None
@@ -60,26 +65,37 @@ class PlayerBar(Gtk.Box):
         self._sync_initial_state()
 
     def _build_ui(self) -> None:
-        # Left: Artwork + Track Info
+        # Left: Clickable Artwork + Track Info (expands to Now Playing)
+        info_btn = Gtk.Button()
+        info_btn.add_css_class("flat")
+        info_btn.add_css_class("cadence-player-info-btn")
+        info_btn.set_tooltip_text("Expand Now Playing")
+        info_btn.set_valign(Gtk.Align.CENTER)
+        info_btn.set_size_request(200, -1)
+        info_btn.connect("clicked", self._on_expand_clicked)
+
         info_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        info_box.set_hexpand(True)
         info_box.set_valign(Gtk.Align.CENTER)
 
         art_frame = Gtk.Box()
-        art_frame.set_size_request(52, 52)
-        art_frame.add_css_class("cover-art")
+        art_frame.set_size_request(_THUMB_SIZE, _THUMB_SIZE)
+        art_frame.set_halign(Gtk.Align.CENTER)
+        art_frame.set_valign(Gtk.Align.CENTER)
+        art_frame.set_hexpand(False)
+        art_frame.set_vexpand(False)
+        art_frame.add_css_class("cover-art-sm")
         art_frame.add_css_class("card")
         art_frame.set_overflow(Gtk.Overflow.HIDDEN)
 
         self._art_stack = Gtk.Stack()
-        self._art_stack.set_size_request(52, 52)
+        self._art_stack.set_size_request(_THUMB_SIZE, _THUMB_SIZE)
         fallback_icon = Gtk.Image.new_from_icon_name("audio-x-generic-symbolic")
-        fallback_icon.set_pixel_size(24)
+        fallback_icon.set_pixel_size(20)
         fallback_icon.add_css_class("dim-label")
         self._art_stack.add_named(fallback_icon, "placeholder")
 
         self._art_picture = Gtk.Picture()
-        self._art_picture.set_size_request(52, 52)
+        self._art_picture.set_size_request(_THUMB_SIZE, _THUMB_SIZE)
         self._art_picture.set_content_fit(Gtk.ContentFit.COVER)
         self._art_picture.set_can_shrink(True)
         self._art_stack.add_named(self._art_picture, "image")
@@ -87,32 +103,35 @@ class PlayerBar(Gtk.Box):
         art_frame.append(self._art_stack)
         info_box.append(art_frame)
 
-        labels_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        labels_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         labels_box.set_valign(Gtk.Align.CENTER)
         labels_box.set_hexpand(True)
 
         self._title_label = Gtk.Label(label="Nothing Playing")
         self._title_label.set_xalign(0.0)
         self._title_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self._title_label.set_max_width_chars(24)
         self._title_label.add_css_class("heading")
         labels_box.append(self._title_label)
 
-        self._artist_label = Gtk.Label(label="Select a track to start listening")
+        self._artist_label = Gtk.Label(label="Select a track to listen")
         self._artist_label.set_xalign(0.0)
         self._artist_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self._artist_label.set_max_width_chars(24)
         self._artist_label.add_css_class("dim-label")
         self._artist_label.add_css_class("caption")
         labels_box.append(self._artist_label)
 
         info_box.append(labels_box)
-        self.append(info_box)
+        info_btn.set_child(info_box)
+        self.append(info_btn)
 
-        # Center: Transport + Seek bar
-        center_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        # Center: Compact Transport + Seek bar
+        center_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
         center_box.set_hexpand(True)
         center_box.set_valign(Gtk.Align.CENTER)
 
-        controls_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        controls_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         controls_box.set_halign(Gtk.Align.CENTER)
 
         self._prev_btn = Gtk.Button.new_from_icon_name("media-skip-backward-symbolic")
@@ -138,7 +157,7 @@ class PlayerBar(Gtk.Box):
 
         center_box.append(controls_box)
 
-        seek_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        seek_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         seek_box.set_hexpand(True)
 
         self._elapsed_label = Gtk.Label(label="0:00")
@@ -147,11 +166,16 @@ class PlayerBar(Gtk.Box):
         self._elapsed_label.add_css_class("dim-label")
         seek_box.append(self._elapsed_label)
 
-        self._seek_adj = Gtk.Adjustment(value=0.0, lower=0.0, upper=100.0, step_increment=1.0, page_increment=10.0)
-        self._seek_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=self._seek_adj)
+        self._seek_adj = Gtk.Adjustment(
+            value=0.0, lower=0.0, upper=100.0, step_increment=1.0, page_increment=10.0
+        )
+        self._seek_scale = Gtk.Scale(
+            orientation=Gtk.Orientation.HORIZONTAL, adjustment=self._seek_adj
+        )
         self._seek_scale.set_draw_value(False)
         self._seek_scale.set_hexpand(True)
-        self._seek_scale.set_size_request(180, -1)
+        self._seek_scale.set_size_request(140, -1)
+        self._seek_scale.add_css_class("cadence-compact-scale")
 
         click_gesture = Gtk.GestureClick()
         click_gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -170,8 +194,8 @@ class PlayerBar(Gtk.Box):
         center_box.append(seek_box)
         self.append(center_box)
 
-        # Right: Volume popover + Queue/Lyrics toggle
-        right_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        # Right: Volume + Queue/Lyrics toggle + Expand Now Playing button
+        right_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         right_box.set_valign(Gtk.Align.CENTER)
         right_box.set_halign(Gtk.Align.END)
 
@@ -189,15 +213,25 @@ class PlayerBar(Gtk.Box):
         vol_box.set_margin_start(8)
         vol_box.set_margin_end(8)
 
-        self._vol_adj = Gtk.Adjustment(value=self._player.volume, lower=0.0, upper=1.0, step_increment=0.05, page_increment=0.1)
-        self._vol_scale = Gtk.Scale(orientation=Gtk.Orientation.VERTICAL, adjustment=self._vol_adj)
+        self._vol_adj = Gtk.Adjustment(
+            value=self._player.volume,
+            lower=0.0,
+            upper=1.0,
+            step_increment=0.05,
+            page_increment=0.1,
+        )
+        self._vol_scale = Gtk.Scale(
+            orientation=Gtk.Orientation.VERTICAL, adjustment=self._vol_adj
+        )
         self._vol_scale.set_inverted(True)
         self._vol_scale.set_draw_value(False)
-        self._vol_scale.set_size_request(-1, 130)
+        self._vol_scale.set_size_request(-1, 120)
         self._vol_adj.connect("value-changed", self._on_volume_slider_changed)
         vol_box.append(self._vol_scale)
 
-        self._vol_pct_label = Gtk.Label(label=f"{int(round(self._player.volume * 100))}%")
+        self._vol_pct_label = Gtk.Label(
+            label=f"{int(round(self._player.volume * 100))}%"
+        )
         self._vol_pct_label.add_css_class("caption")
         self._vol_pct_label.add_css_class("numeric")
         vol_box.append(self._vol_pct_label)
@@ -210,12 +244,23 @@ class PlayerBar(Gtk.Box):
         self._pane_btn.set_icon_name("view-list-symbolic")
         self._pane_btn.add_css_class("flat")
         self._pane_btn.add_css_class("circular")
-        self._pane_btn.set_tooltip_text("Queue & Lyrics")
+        self._pane_btn.set_tooltip_text("Toggle Queue & Lyrics Panel")
         self._pane_btn.set_active(True)
         self._pane_btn.connect("toggled", self._on_pane_btn_toggled)
         right_box.append(self._pane_btn)
 
+        self._expand_btn = Gtk.Button.new_from_icon_name("pan-up-symbolic")
+        self._expand_btn.add_css_class("flat")
+        self._expand_btn.add_css_class("circular")
+        self._expand_btn.set_tooltip_text("Expand Now Playing")
+        self._expand_btn.connect("clicked", self._on_expand_clicked)
+        right_box.append(self._expand_btn)
+
         self.append(right_box)
+
+    def _on_expand_clicked(self, _btn: Gtk.Button) -> None:
+        if self._on_expand_now_playing is not None:
+            self._on_expand_now_playing()
 
     def _connect_signals(self) -> None:
         self._player.connect("track-changed", self._on_track_changed)
@@ -249,7 +294,7 @@ class PlayerBar(Gtk.Box):
     def _update_track_display(self, track: Track | None) -> None:
         if track is None:
             self._title_label.set_text("Nothing Playing")
-            self._artist_label.set_text("Select a track to start listening")
+            self._artist_label.set_text("Select a track to listen")
             self._current_thumb_url = None
             self._art_stack.set_visible_child_name("placeholder")
             self._current_duration = 0.0
@@ -285,7 +330,7 @@ class PlayerBar(Gtk.Box):
         self._artwork_cache.fetch(thumb, _on_ready)
 
     def _apply_artwork_path(self, path: Path) -> None:
-        texture = ArtworkCache.load_texture(path)
+        texture = ArtworkCache.load_scaled_texture(path, _THUMB_SIZE)
         if texture is not None:
             self._art_picture.set_paintable(texture)
             self._art_stack.set_visible_child_name("image")

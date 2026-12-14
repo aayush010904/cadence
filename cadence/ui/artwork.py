@@ -13,7 +13,8 @@ from typing import Any, Callable
 import gi
 
 gi.require_version("Gdk", "4.0")
-from gi.repository import Gdk
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import Gdk, GdkPixbuf
 
 from cadence.core.storage import ensure_secure_dir, ensure_secure_file
 from cadence.core.workers import WorkerPool
@@ -129,4 +130,30 @@ class ArtworkCache:
             return Gdk.Texture.new_from_filename(str(path))
         except Exception as exc:
             logger.debug("Failed to load artwork texture from %s: %s", path, exc)
+            return None
+
+    @staticmethod
+    def load_scaled_texture(path: Path, size: int) -> Gdk.Texture | None:
+        """Load a center-cropped square Gdk.Texture strictly bounded to size x size."""
+        target = max(16, int(size))
+        try:
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
+            if pixbuf is None:
+                return None
+            w = pixbuf.get_width()
+            h = pixbuf.get_height()
+            if w <= 0 or h <= 0:
+                return None
+            side = min(w, h)
+            x = (w - side) // 2
+            y = (h - side) // 2
+            if w != h:
+                pixbuf = pixbuf.new_subpixbuf(x, y, side, side)
+            if side != target:
+                scaled = pixbuf.scale_simple(target, target, GdkPixbuf.InterpType.BILINEAR)
+                if scaled is not None:
+                    pixbuf = scaled
+            return Gdk.Texture.new_for_pixbuf(pixbuf)
+        except Exception as exc:
+            logger.debug("Failed to load scaled artwork from %s: %s", path, exc)
             return None

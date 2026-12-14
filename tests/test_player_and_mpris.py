@@ -916,3 +916,37 @@ def test_mpris_set_property_delegates_to_locked_player_methods(tmp_path: Path) -
         player.shutdown()
         pool.shutdown()
         storage.close()
+
+
+def test_next_track_resets_playbin_ready_and_ignores_preroll_paused(tmp_path: Path) -> None:
+    """Advancing tracks resets playbin3 to READY before URI change and ignores PAUSED with pending PLAYING."""
+    t1 = _make_track("trk1")
+    t2 = _make_track("trk2")
+    player, playbin, storage, pool = _make_player(tmp_path)
+    try:
+        player.play_queue([t1, t2], start_index=0)
+        _wait_until(lambda: player.state == PlaybackState.PLAYING)
+
+        # Simulate GStreamer async preroll READY -> PAUSED while pending PLAYING.
+        playbin.bus.emit_message(
+            FakeMessage(
+                Gst.MessageType.STATE_CHANGED,
+                src=playbin,
+                state_changed=(Gst.State.READY, Gst.State.PAUSED, Gst.State.PLAYING),
+            )
+        )
+        assert player.state == PlaybackState.PLAYING
+
+        # Advance to track 2 and verify READY -> PLAYING transition happened cleanly.
+        playbin.state_history.clear()
+        player.next()
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/trk2.opus"
+            and player.state == PlaybackState.PLAYING
+        )
+        assert Gst.State.READY in playbin.state_history
+        assert playbin.state_history[-1] == Gst.State.PLAYING
+    finally:
+        player.shutdown()
+        pool.shutdown()
+        storage.close()

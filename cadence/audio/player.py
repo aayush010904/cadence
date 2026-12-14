@@ -581,6 +581,7 @@ class AudioPlayer(GObject.Object):
                 self._current_stream = resolved
                 pending_seek = self._pending_seek_sec
 
+            self._playbin.set_state(Gst.State.READY)
             self._playbin.set_property("uri", resolved.uri)
             self._playbin.set_state(Gst.State.PLAYING)
             self._set_state(PlaybackState.PLAYING)
@@ -856,7 +857,7 @@ class AudioPlayer(GObject.Object):
             src = getattr(message, "src", None)
             if src is not None and src is not self._playbin:
                 return
-            _old, new_state, _pending = message.parse_state_changed()
+            _old, new_state, pending = message.parse_state_changed()
             if new_state in (Gst.State.PAUSED, Gst.State.PLAYING):
                 with self._lock:
                     pending_seek = self._pending_seek_sec
@@ -864,9 +865,17 @@ class AudioPlayer(GObject.Object):
                     self.seek(pending_seek)
             if new_state == Gst.State.PLAYING:
                 self._set_state(PlaybackState.PLAYING)
-            elif new_state == Gst.State.PAUSED and self.state != PlaybackState.BUFFERING:
+            elif (
+                new_state == Gst.State.PAUSED
+                and pending == Gst.State.VOID_PENDING
+                and self.state != PlaybackState.BUFFERING
+            ):
                 self._set_state(PlaybackState.PAUSED)
-            elif new_state == Gst.State.NULL and self.state != PlaybackState.STOPPED:
+            elif (
+                new_state == Gst.State.NULL
+                and pending == Gst.State.VOID_PENDING
+                and self.state != PlaybackState.STOPPED
+            ):
                 self._set_state(PlaybackState.STOPPED)
 
     def _handle_stream_start(self) -> None:
@@ -908,13 +917,14 @@ class AudioPlayer(GObject.Object):
                 float(new_track.duration_sec) if new_track.duration_sec > 0 else 0.0
             )
 
-        self._run_on_main(
-            lambda t=new_track, s=gapless_stream: self._on_track_started(
-                t, s, is_retry=False
-            )
-        )
+        def _finish_gapless(t: Track = new_track, s: ResolvedStream = gapless_stream) -> None:
+            self._set_state(PlaybackState.PLAYING)
+            self._on_track_started(t, s, is_retry=False)
+
+        self._run_on_main(_finish_gapless)
 
     def _handle_eos(self) -> None:
+        self._playbin.set_state(Gst.State.READY)
         with self._lock:
             self._pending_gapless_track = None
             self._pending_gapless_stream = None

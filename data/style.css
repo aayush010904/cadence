@@ -1,11 +1,37 @@
 /* Cadence — BitChord-Inspired + Native GNOME Libadwaita Stylesheet */
 
-/* Frosted bottom player bar */
+/* Compact frosted bottom player bar */
 .cadence-player-bar {
-  padding: 8px 14px;
-  background-color: color-mix(in srgb, var(--window-bg-color) 86%, transparent);
+  padding: 4px 12px;
+  min-height: 58px;
+  background-color: color-mix(in srgb, var(--window-bg-color) 88%, transparent);
   border-top: 1px solid color-mix(in srgb, var(--border-color, rgba(127, 127, 127, 0.3)) 70%, transparent);
   transition: background-color 220ms ease;
+}
+
+.cadence-player-info-btn {
+  padding: 3px 8px;
+  border-radius: 10px;
+}
+
+.cadence-compact-scale {
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+
+.cover-art-sm {
+  border-radius: 8px;
+}
+
+/* Expandable Now Playing view */
+.cadence-hero-art {
+  border-radius: 18px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+}
+
+.cadence-hero-play-btn {
+  min-width: 52px;
+  min-height: 52px;
 }
 
 /* Translucent header bar surface */

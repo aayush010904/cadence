@@ -240,9 +240,14 @@ def test_theme_manager_oled_window_class_sync() -> None:
 
 
 def test_artwork_cache_load_texture(tmp_path: Path) -> None:
-    sample_png = _write_synthetic_png(tmp_path / "sample.png", (30, 120, 210))
+    sample_png = _write_synthetic_png(tmp_path / "sample.png", (30, 120, 210), width=544, height=544)
     assert ArtworkCache.load_texture(sample_png) is not None
     assert ArtworkCache.load_texture(tmp_path / "missing.png") is None
+
+    scaled = ArtworkCache.load_scaled_texture(sample_png, 44)
+    assert scaled is not None
+    assert scaled.get_width() == 44
+    assert scaled.get_height() == 44
 
 
 @pytest.mark.skipif(

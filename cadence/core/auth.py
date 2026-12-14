@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import shutil
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import time
@@ -175,6 +176,7 @@ class BrowserProfile:
     browser_type: str
     profile_dir: Path
     is_flatpak: bool = False
+    is_default: bool = False
 
 
 class CredentialStore(Protocol):
@@ -326,19 +328,95 @@ def get_credential_store(config_dir: Path | None = None) -> CredentialStore:
         return FileCredentialStore(config_dir)
 
 
+def get_default_browser_desktop_id() -> str | None:
+    """Return the user's default web browser .desktop ID (e.g., org.mozilla.firefox.desktop)."""
+    try:
+        proc = subprocess.run(
+            ["xdg-settings", "get", "default-web-browser"],
+            capture_output=True,
+            text=True,
+            timeout=2.0,
+            check=False,
+        )
+        out = proc.stdout.strip()
+        if proc.returncode == 0 and out:
+            return out
+    except Exception:
+        pass
+    try:
+        import gi  # type: ignore[import-not-found]
+
+        gi.require_version("Gio", "2.0")
+        from gi.repository import Gio  # type: ignore[import-not-found]
+
+        app_info = Gio.AppInfo.get_default_for_uri_scheme("https")
+        if app_info is not None:
+            return app_info.get_id()
+    except Exception:
+        pass
+    return None
+
+
+def _matches_default_browser(browser_type: str, label: str, desktop_id: str | None) -> bool:
+    if not desktop_id:
+        return False
+    did = desktop_id.lower()
+    lbl = label.lower()
+    if "zen" in did:
+        return "zen" in lbl
+    if "librewolf" in did:
+        return "librewolf" in lbl
+    if "floorp" in did:
+        return "floorp" in lbl
+    if "firefox" in did:
+        return browser_type == "firefox" and "firefox" in lbl
+    if "brave" in did:
+        return browser_type == "brave"
+    if "vivaldi" in did:
+        return browser_type == "vivaldi"
+    if "edge" in did:
+        return browser_type == "edge"
+    if "chromium" in did:
+        return browser_type == "chromium"
+    if "chrome" in did:
+        return browser_type == "chrome"
+    return False
+
+
+def _cookie_mtime(profile: BrowserProfile) -> float:
+    candidates = (
+        profile.profile_dir / "cookies.sqlite",
+        profile.profile_dir / "Cookies",
+        profile.profile_dir / "Network" / "Cookies",
+    )
+    for path in candidates:
+        try:
+            if path.is_file():
+                return path.stat().st_mtime
+        except OSError:
+            continue
+    return 0.0
+
+
 def detect_browsers() -> list[BrowserProfile]:
     """Detect installed Firefox and Chromium-family browser profiles on Linux."""
     profiles: list[BrowserProfile] = []
     home = Path.home()
     xdg_config = Path(os.environ.get("XDG_CONFIG_HOME") or (home / ".config"))
+    default_desktop_id = get_default_browser_desktop_id()
 
     firefox_roots = [
         (home / ".mozilla" / "firefox", False, "Firefox"),
         (home / ".var" / "app" / "org.mozilla.firefox" / ".mozilla" / "firefox", True, "Firefox (Flatpak)"),
+        (home / ".zen", False, "Zen Browser"),
+        (home / ".var" / "app" / "app.zen_browser.zen" / ".zen", True, "Zen Browser (Flatpak)"),
+        (home / ".librewolf", False, "LibreWolf"),
+        (home / ".floorp", False, "Floorp"),
     ]
     for root, is_flatpak, label in firefox_roots:
         if not root.is_dir():
             continue
+        is_def = _matches_default_browser("firefox", label, default_desktop_id)
         seen_dirs: set[Path] = set()
         profiles_ini = root / "profiles.ini"
         if profiles_ini.is_file():
@@ -362,6 +440,7 @@ def detect_browsers() -> list[BrowserProfile]:
                                 browser_type="firefox",
                                 profile_dir=pdir,
                                 is_flatpak=is_flatpak,
+                                is_default=is_def,
                             )
                         )
             except Exception:
@@ -375,6 +454,7 @@ def detect_browsers() -> list[BrowserProfile]:
                         browser_type="firefox",
                         profile_dir=child,
                         is_flatpak=is_flatpak,
+                        is_default=is_def,
                     )
                 )
 
@@ -391,6 +471,7 @@ def detect_browsers() -> list[BrowserProfile]:
     for root, btype, is_flatpak, label in chromium_roots:
         if not root.is_dir():
             continue
+        is_def = _matches_default_browser(btype, label, default_desktop_id)
         for child in sorted(root.iterdir()):
             if not child.is_dir():
                 continue
@@ -401,10 +482,42 @@ def detect_browsers() -> list[BrowserProfile]:
                         browser_type=btype,
                         profile_dir=child,
                         is_flatpak=is_flatpak,
+                        is_default=is_def,
                     )
                 )
 
+    # Sort user's default browser profiles first, then most recently active cookie store.
+    profiles.sort(key=lambda p: (0 if p.is_default else 1, -_cookie_mtime(p)))
     return profiles
+
+
+def auto_import_default_browser() -> tuple[AuthCredentials, str]:
+    """Automatically import YouTube Music credentials from the user's default (or any detected) browser."""
+    profiles = detect_browsers()
+    if not profiles:
+        raise RuntimeError(
+            "No local browser profiles detected. Sign in at music.youtube.com in your browser, "
+            "or use Manual Import below."
+        )
+
+    last_error: Exception | None = None
+    for profile in profiles:
+        try:
+            if profile.browser_type == "firefox":
+                creds = import_from_firefox(profile.profile_dir)
+            else:
+                creds = import_from_chromium(profile.profile_dir)
+            return creds, profile.name
+        except Exception as exc:
+            last_error = exc
+            continue
+
+    raise RuntimeError(
+        "No signed-in YouTube Music session found in your browser yet. "
+        "Click 'Sign in with YouTube Music' to sign in via your default browser, "
+        "wait a second, then click 'Connect Account' again."
+        + (f" ({last_error})" if last_error else "")
+    )
 
 
 def import_from_firefox(profile_dir: Path) -> AuthCredentials:
