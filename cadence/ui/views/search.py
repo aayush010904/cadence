@@ -1,0 +1,340 @@
+"""Debounced Search view with category filter chips."""
+
+from __future__ import annotations
+
+from typing import Callable
+
+import gi
+
+gi.require_version("Adw", "1")
+gi.require_version("Gio", "2.0")
+gi.require_version("Gtk", "4.0")
+from gi.repository import Adw, Gio, GLib, Gtk
+
+from cadence.audio.player import AudioPlayer
+from cadence.core.models import Album, Artist, Playlist, SearchResults, Track
+from cadence.core.storage import Storage
+from cadence.core.stream_resolver import StreamResolver
+from cadence.core.workers import WorkerPool
+from cadence.core.ytm_client import AuthExpiredError, NetworkOfflineError, YTMClient
+from cadence.ui.artwork import ArtworkCache
+from cadence.ui.views.detail import make_media_card, make_track_row
+
+_FILTERS: list[tuple[str | None, str]] = [
+    (None, "All"),
+    ("songs", "Songs"),
+    ("albums", "Albums"),
+    ("artists", "Artists"),
+    ("playlists", "Playlists"),
+]
+
+
+class SearchView(Gtk.Box):
+    """Search YouTube Music catalog with debounced entry and filter chips."""
+
+    def __init__(
+        self,
+        *,
+        ytm_client: YTMClient,
+        storage: Storage,
+        stream_resolver: StreamResolver,
+        player: AudioPlayer,
+        artwork_cache: ArtworkCache,
+        worker_pool: WorkerPool,
+        settings: Gio.Settings | None = None,
+        on_open_album: Callable[[Album], None],
+        on_open_artist: Callable[[Artist], None],
+        on_open_playlist: Callable[[Playlist], None],
+        on_open_downloads: Callable[[], None],
+        on_auth_expired: Callable[[], None],
+        on_network_offline: Callable[[], None],
+        on_toast: Callable[[str], None],
+    ) -> None:
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+
+        self._ytm_client = ytm_client
+        self._storage = storage
+        self._stream_resolver = stream_resolver
+        self._player = player
+        self._artwork_cache = artwork_cache
+        self._worker_pool = worker_pool
+        self._settings = settings
+        self._on_open_album = on_open_album
+        self._on_open_artist = on_open_artist
+        self._on_open_playlist = on_open_playlist
+        self._on_open_downloads = on_open_downloads
+        self._on_auth_expired = on_auth_expired
+        self._on_network_offline = on_network_offline
+        self._on_toast = on_toast
+
+        self._active_filter: str | None = None
+        self._debounce_id: int | None = None
+        self._generation = 0
+        self._syncing_chips = False
+        self._filter_buttons: list[tuple[str | None, Gtk.ToggleButton]] = []
+
+        self._build_ui()
+        self._show_initial_prompt()
+
+    def _build_ui(self) -> None:
+        top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        top_box.set_margin_top(14)
+        top_box.set_margin_bottom(10)
+        top_box.set_margin_start(18)
+        top_box.set_margin_end(18)
+
+        clamp_top = Adw.Clamp()
+        clamp_top.set_maximum_size(860)
+        top_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+
+        self._search_entry = Gtk.SearchEntry()
+        self._search_entry.set_placeholder_text("Search songs, albums, artists, playlists…")
+        self._search_entry.connect("search-changed", self._on_search_changed)
+        self._search_entry.connect("activate", lambda _e: self._execute_search())
+        top_inner.append(self._search_entry)
+
+        chips_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        chips_box.set_halign(Gtk.Align.START)
+        for fval, flabel in _FILTERS:
+            btn = Gtk.ToggleButton(label=flabel)
+            btn.add_css_class("pill")
+            btn.set_active(fval is None)
+            btn.connect("toggled", self._on_chip_toggled, fval)
+            chips_box.append(btn)
+            self._filter_buttons.append((fval, btn))
+        top_inner.append(chips_box)
+
+        clamp_top.set_child(top_inner)
+        top_box.append(clamp_top)
+        self.append(top_box)
+        self.append(Gtk.Separator(orientation=Gtk.Orientation.HORIZONTAL))
+
+        scroll = Gtk.ScrolledWindow()
+        scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_vexpand(True)
+
+        clamp = Adw.Clamp()
+        clamp.set_maximum_size(1020)
+        clamp.set_margin_top(16)
+        clamp.set_margin_bottom(28)
+        clamp.set_margin_start(18)
+        clamp.set_margin_end(18)
+
+        self._results_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
+        clamp.set_child(self._results_box)
+        scroll.set_child(clamp)
+        self.append(scroll)
+
+    def focus_entry(self) -> None:
+        self._search_entry.grab_focus()
+
+    def _clear_results(self) -> None:
+        while True:
+            child = self._results_box.get_first_child()
+            if child is None:
+                break
+            self._results_box.remove(child)
+
+    def _show_initial_prompt(self) -> None:
+        self._clear_results()
+        status = Adw.StatusPage()
+        status.set_icon_name("system-search-symbolic")
+        status.set_title("Search YouTube Music")
+        status.set_description("Find songs, albums, artists, and playlists.")
+        self._results_box.append(status)
+
+    def _on_chip_toggled(self, toggled_btn: Gtk.ToggleButton, filter_val: str | None) -> None:
+        if self._syncing_chips:
+            return
+        self._syncing_chips = True
+        try:
+            for fval, btn in self._filter_buttons:
+                btn.set_active(btn is toggled_btn)
+            self._active_filter = filter_val
+        finally:
+            self._syncing_chips = False
+        if self._search_entry.get_text().strip():
+            self._execute_search()
+
+    def _on_search_changed(self, _entry: Gtk.SearchEntry) -> None:
+        if self._debounce_id is not None:
+            GLib.source_remove(self._debounce_id)
+            self._debounce_id = None
+
+        query = self._search_entry.get_text().strip()
+        if not query:
+            self._generation += 1
+            self._show_initial_prompt()
+            return
+
+        def _fire() -> bool:
+            self._debounce_id = None
+            self._execute_search()
+            return False
+
+        self._debounce_id = GLib.timeout_add(350, _fire)
+
+    def _execute_search(self) -> None:
+        query = self._search_entry.get_text().strip()
+        if not query:
+            self._show_initial_prompt()
+            return
+
+        self._generation += 1
+        gen = self._generation
+        filter_type = self._active_filter
+
+        self._clear_results()
+        spinner = Gtk.Spinner()
+        spinner.set_spinning(True)
+        spinner.set_size_request(32, 32)
+        spinner.set_halign(Gtk.Align.CENTER)
+        spinner.set_margin_top(36)
+        self._results_box.append(spinner)
+
+        def _done(results: SearchResults) -> None:
+            if gen != self._generation:
+                return
+            self._render_results(query, results)
+
+        def _err(exc: Exception) -> None:
+            if gen != self._generation:
+                return
+            self._render_error(exc)
+
+        self._worker_pool.submit(
+            self._ytm_client.search,
+            query,
+            filter_type=filter_type,
+            on_success=_done,
+            on_error=_err,
+            cancel_key="search-query",
+        )
+
+    def _render_results(self, query: str, results: SearchResults) -> None:
+        self._clear_results()
+        if not (results.songs or results.albums or results.artists or results.playlists):
+            empty = Adw.StatusPage()
+            empty.set_icon_name("system-search-symbolic")
+            empty.set_title("No Results")
+            empty.set_description(f"Nothing matched '{query}'.")
+            self._results_box.append(empty)
+            return
+
+        if results.songs:
+            lbl = Gtk.Label(label="Songs")
+            lbl.set_xalign(0.0)
+            lbl.add_css_class("title-3")
+            self._results_box.append(lbl)
+
+            listbox = Gtk.ListBox()
+            listbox.add_css_class("boxed-list")
+            listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+            listbox.connect(
+                "row-activated",
+                lambda _lb, r: self._player.play_track(r._track)  # type: ignore[attr-defined]
+                if getattr(r, "_track", None) is not None
+                else None,
+            )
+            for track in results.songs:
+                row = make_track_row(
+                    track,
+                    artwork_cache=self._artwork_cache,
+                    storage=self._storage,
+                    ytm_client=self._ytm_client,
+                    stream_resolver=self._stream_resolver,
+                    player=self._player,
+                    worker_pool=self._worker_pool,
+                    settings=self._settings,
+                    on_play=lambda t: self._player.play_track(t),
+                    on_open_album=self._on_open_album,
+                    on_auth_expired=self._on_auth_expired,
+                    on_toast=self._on_toast,
+                )
+                listbox.append(row)
+            self._results_box.append(listbox)
+
+        for heading, items in (
+            ("Albums", results.albums),
+            ("Artists", results.artists),
+            ("Playlists", results.playlists),
+        ):
+            if not items:
+                continue
+            lbl = Gtk.Label(label=heading)
+            lbl.set_xalign(0.0)
+            lbl.add_css_class("title-3")
+            self._results_box.append(lbl)
+
+            flow = Gtk.FlowBox()
+            flow.set_selection_mode(Gtk.SelectionMode.NONE)
+            flow.set_homogeneous(True)
+            flow.set_column_spacing(12)
+            flow.set_row_spacing(12)
+            flow.set_min_children_per_line(2)
+            flow.set_max_children_per_line(6)
+            for item in items:
+                flow.append(
+                    make_media_card(
+                        item,
+                        artwork_cache=self._artwork_cache,
+                        on_open=self._open_item,
+                        on_play=self._play_item,
+                    )
+                )
+            self._results_box.append(flow)
+
+    def _open_item(self, item: Track | Album | Playlist | Artist) -> None:
+        if isinstance(item, Album):
+            self._on_open_album(item)
+        elif isinstance(item, Artist):
+            self._on_open_artist(item)
+        elif isinstance(item, Playlist):
+            self._on_open_playlist(item)
+        elif isinstance(item, Track):
+            self._player.play_track(item)
+
+    def _play_item(self, item: Track | Album | Playlist | Artist) -> None:
+        if isinstance(item, Track):
+            self._player.play_track(item)
+        elif isinstance(item, Album):
+            self._worker_pool.submit(
+                self._ytm_client.get_album,
+                item.browse_id,
+                on_success=lambda alb: self._player.play_queue(alb.tracks, 0)
+                if alb.tracks
+                else None,
+            )
+        elif isinstance(item, Playlist):
+            self._worker_pool.submit(
+                self._ytm_client.get_playlist,
+                item.playlist_id,
+                on_success=lambda pl: self._player.play_queue(pl.tracks, 0)
+                if pl.tracks
+                else None,
+            )
+
+    def _render_error(self, exc: Exception) -> None:
+        self._clear_results()
+        status = Adw.StatusPage()
+        if isinstance(exc, NetworkOfflineError):
+            self._on_network_offline()
+            status.set_icon_name("network-offline-symbolic")
+            status.set_title("You're Offline")
+            status.set_description("Search requires an internet connection.")
+            dl_btn = Gtk.Button(label="Open Downloads")
+            dl_btn.add_css_class("suggested-action")
+            dl_btn.add_css_class("pill")
+            dl_btn.set_halign(Gtk.Align.CENTER)
+            dl_btn.connect("clicked", lambda _b: self._on_open_downloads())
+            status.set_child(dl_btn)
+        elif isinstance(exc, AuthExpiredError):
+            self._on_auth_expired()
+            status.set_icon_name("dialog-password-symbolic")
+            status.set_title("Session Expired")
+            status.set_description("Reconnect your YouTube Music account and retry.")
+        else:
+            status.set_icon_name("dialog-error-symbolic")
+            status.set_title("Search Failed")
+            status.set_description(str(exc))
+        self._results_box.append(status)

@@ -1,0 +1,128 @@
+"""UI module import, application instantiation, and display-conditional smoke tests."""
+
+from __future__ import annotations
+
+import importlib
+import os
+from pathlib import Path
+import stat
+
+import gi
+import pytest
+
+gi.require_version("Gdk", "4.0")
+from gi.repository import Gdk
+
+UI_MODULES = [
+    "cadence.main",
+    "cadence.__main__",
+    "cadence.ui.window",
+    "cadence.ui.player_bar",
+    "cadence.ui.queue_lyrics_pane",
+    "cadence.ui.views.home",
+    "cadence.ui.views.search",
+    "cadence.ui.views.library",
+    "cadence.ui.views.detail",
+    "cadence.ui.dialogs.onboarding",
+    "cadence.ui.dialogs.preferences",
+    "cadence.ui.dialogs.playlist_dialog",
+]
+
+
+def _has_live_display() -> bool:
+    has_env = bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+    return has_env and Gdk.Display.get_default() is not None
+
+
+@pytest.mark.parametrize("module_name", UI_MODULES)
+def test_ui_module_imports_cleanly(module_name: str) -> None:
+    mod = importlib.import_module(module_name)
+    assert mod is not None
+
+
+def test_cadence_application_headless_instantiation_and_xdg_permissions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build_data = Path(__file__).resolve().parent.parent / "build" / "data"
+    if build_data.is_dir():
+        monkeypatch.setenv("GSETTINGS_SCHEMA_DIR", str(build_data))
+        gresource = build_data / "cadence.gresource"
+        if gresource.is_file():
+            monkeypatch.setenv("CADENCE_GRESOURCE_PATH", str(gresource))
+
+    from cadence.main import APP_ID, CadenceApplication, _xdg_dir
+    from cadence.ui.player_bar import format_duration
+
+    assert format_duration(0) == "0:00"
+    assert format_duration(65) == "1:05"
+    assert format_duration(3661) == "1:01:01"
+
+    old_umask = os.umask(0o022)
+    try:
+        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+        d = _xdg_dir("XDG_DATA_HOME", Path(".local/share"))
+        assert stat.S_IMODE(d.stat().st_mode) == 0o700
+    finally:
+        os.umask(old_umask)
+
+    app = CadenceApplication()
+    assert app.get_application_id() == APP_ID
+
+
+def test_window_and_dialogs_smoke_when_display_available(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if not _has_live_display():
+        pytest.skip("Requires live DISPLAY or WAYLAND_DISPLAY with accessible Gdk.Display")
+
+    build_data = Path(__file__).resolve().parent.parent / "build" / "data"
+    if build_data.is_dir():
+        monkeypatch.setenv("GSETTINGS_SCHEMA_DIR", str(build_data))
+        gresource = build_data / "cadence.gresource"
+        if gresource.is_file():
+            monkeypatch.setenv("CADENCE_GRESOURCE_PATH", str(gresource))
+
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
+
+    from cadence.main import CadenceApplication
+    from cadence.ui.dialogs.onboarding import OnboardingDialog
+    from cadence.ui.dialogs.playlist_dialog import PlaylistFormDialog
+    from cadence.ui.dialogs.preferences import PreferencesDialog
+
+    app = CadenceApplication()
+    app._ensure_services()
+
+    assert app._settings is not None
+    assert app._storage is not None
+    assert app._credential_store is not None
+    assert app._ytm_client is not None
+    assert app._worker_pool is not None
+
+    try:
+        app.do_activate()
+        assert app._window is not None
+        assert app._window.get_title() == "Cadence"
+
+        prefs = PreferencesDialog(
+            settings=app._settings,
+            storage=app._storage,
+            credential_store=app._credential_store,
+            ytm_client=app._ytm_client,
+            worker_pool=app._worker_pool,
+            on_open_onboarding=lambda: None,
+            on_sign_out=lambda: None,
+        )
+        assert prefs.get_title() == "Preferences"
+
+        onboard = OnboardingDialog(
+            worker_pool=app._worker_pool,
+            on_authenticated=lambda _c: None,
+        )
+        assert onboard.get_title() == "Connect YouTube Music"
+
+        pl_dlg = PlaylistFormDialog(on_submit=lambda _t, _d, _p: None)
+        assert pl_dlg.get_title() == "New Playlist"
+    finally:
+        app.do_shutdown()
