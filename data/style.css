@@ -1,9 +1,111 @@
-/* Cadence base stylesheet (expanded in Milestone 4) */
+/* Cadence — BitChord-Inspired + Native GNOME Libadwaita Stylesheet */
 
+/* Frosted bottom player bar */
 .cadence-player-bar {
-  padding: 6px 12px;
+  padding: 8px 14px;
+  background-color: color-mix(in srgb, var(--window-bg-color) 86%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--border-color, rgba(127, 127, 127, 0.3)) 70%, transparent);
+  transition: background-color 220ms ease;
 }
 
-.cadence-card {
+/* Translucent header bar surface */
+.cadence-frosted-header {
+  background-color: color-mix(in srgb, var(--headerbar-bg-color) 84%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--border-color, rgba(127, 127, 127, 0.25)) 55%, transparent);
+}
+
+/* OLED True Black theme mode */
+.oled-mode {
+  background-color: #000000;
+}
+
+.oled-mode .cadence-player-bar {
+  background-color: rgba(15, 15, 18, 0.94);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.oled-mode .cadence-frosted-header {
+  background-color: rgba(10, 10, 14, 0.90);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.oled-mode .cadence-surface,
+.oled-mode .card,
+.oled-mode .album-card,
+.oled-mode .cadence-card {
+  background-color: #0f0f12;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.oled-mode .navigation-sidebar {
+  background-color: #09090c;
+  border-right: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+/* Ambient artwork tint surface (uses dynamic CSS var) */
+.cadence-ambient {
+  background-color: var(--cadence-ambient-tint, rgba(28, 113, 216, 0.12));
+  transition: background-color 350ms ease;
+}
+
+/* Cards & Rounded Album Covers */
+.cadence-card,
+.album-card {
   border-radius: 12px;
+  padding: 10px;
+  transition: background-color 180ms ease;
+}
+
+.album-card:hover {
+  background-color: color-mix(in srgb, var(--card-bg-color) 90%, var(--accent-bg-color) 10%);
+}
+
+.cover-art {
+  border-radius: 12px;
+}
+
+/* Floating play button on album cards */
+.hover-play-btn {
+  border-radius: 9999px;
+  min-width: 38px;
+  min-height: 38px;
+  background-color: var(--accent-bg-color);
+  color: var(--accent-fg-color);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  transition: transform 150ms ease, opacity 150ms ease;
+}
+
+.hover-play-btn:hover {
+  transform: scale(1.06);
+}
+
+/* BitChord-inspired Synced Lyrics */
+.lyric-line {
+  font-size: 15pt;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 8px;
+  transition: opacity 220ms ease, color 220ms ease, font-size 220ms ease;
+}
+
+.lyric-line-active {
+  font-size: 18pt;
+  font-weight: 800;
+  opacity: 1.0;
+  color: var(--accent-color);
+}
+
+.lyric-line-dimmed {
+  opacity: 0.45;
+}
+
+.lyric-line:hover {
+  opacity: 0.85;
+  background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
+}
+
+/* Loading skeleton placeholders */
+.skeleton-box {
+  border-radius: 12px;
+  background-color: color-mix(in srgb, var(--card-bg-color) 75%, rgba(127, 127, 127, 0.22));
 }
