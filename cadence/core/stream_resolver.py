@@ -1,0 +1,402 @@
+"""yt-dlp audio stream resolution and secure local downloading (zero GTK/Adw)."""
+
+from __future__ import annotations
+
+from collections import OrderedDict
+from contextlib import AbstractContextManager, contextmanager
+from dataclasses import dataclass, field
+import os
+from pathlib import Path
+import threading
+import time
+from typing import Any, Callable, Iterator
+import uuid
+
+from cadence.core.auth import AuthCredentials, ephemeral_cookie_file
+from cadence.core.logging_utils import redact_secrets
+from cadence.core.models import AudioQuality, Track
+from cadence.core.storage import Storage, ensure_secure_dir, ensure_secure_file
+
+QUALITY_FORMAT_MAP: dict[AudioQuality, str] = {
+    AudioQuality.LOW: "bestaudio[abr<=64]/worstaudio/bestaudio/best",
+    AudioQuality.NORMAL: "bestaudio[abr<=128]/bestaudio/best",
+    AudioQuality.HIGH: "bestaudio[abr<=192]/bestaudio/best",
+    AudioQuality.BEST: "bestaudio/best",
+}
+
+
+@dataclass(slots=True)
+class ResolvedStream:
+    """Resolved local or remote audio stream metadata."""
+
+    video_id: str
+    uri: str
+    is_local: bool
+    codec: str
+    bitrate: int
+    expires_at: float | None = None
+    http_headers: dict[str, str] = field(default_factory=dict)
+
+
+class _SilentYDLLogger:
+    """Silent yt-dlp logger that suppresses stdout/stderr and redacts secrets."""
+
+    def debug(self, msg: str) -> None:
+        pass
+
+    def warning(self, msg: str) -> None:
+        pass
+
+    def error(self, msg: str) -> None:
+        _ = redact_secrets(str(msg))
+
+
+def _default_ydl_factory(opts: dict[str, Any]) -> Any:
+    import yt_dlp  # type: ignore[import-not-found]
+
+    return yt_dlp.YoutubeDL(opts)
+
+
+def _validate_video_id(video_id: str) -> str:
+    cleaned = video_id.strip()
+    if (
+        not cleaned
+        or cleaned in {".", ".."}
+        or "/" in cleaned
+        or "\\" in cleaned
+        or "\x00" in cleaned
+        or Path(cleaned).name != cleaned
+    ):
+        raise ValueError(f"Invalid video_id: {video_id!r}")
+    return cleaned
+
+
+def _coerce_headers(raw: Any) -> dict[str, str]:
+    if not isinstance(raw, dict):
+        return {}
+    return {str(k): str(v) for k, v in raw.items() if v is not None}
+
+
+def _coerce_bitrate(raw_info: dict[str, Any]) -> int:
+    value = raw_info.get("abr") or raw_info.get("tbr") or 0
+    try:
+        return int(round(float(value)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _coerce_codec(raw_info: dict[str, Any], default: str = "unknown") -> str:
+    acodec = raw_info.get("acodec")
+    if isinstance(acodec, str) and acodec and acodec != "none":
+        return acodec
+    ext = raw_info.get("ext")
+    if isinstance(ext, str) and ext:
+        return ext
+    return default
+
+
+def _extract_stream_details(
+    video_id: str,
+    info: dict[str, Any],
+) -> tuple[str, str, int, dict[str, str]]:
+    if "entries" in info and isinstance(info["entries"], list):
+        entries = [entry for entry in info["entries"] if isinstance(entry, dict)]
+        if not entries:
+            raise RuntimeError(f"No playable audio stream found for {video_id}")
+        info = entries[0]
+
+    selected: dict[str, Any] = info
+    url = info.get("url")
+
+    if not url and isinstance(info.get("requested_formats"), list):
+        audio_candidates = [
+            fmt
+            for fmt in info["requested_formats"]
+            if isinstance(fmt, dict) and fmt.get("url") and fmt.get("acodec") != "none"
+        ]
+        if audio_candidates:
+            selected = audio_candidates[-1]
+            url = selected.get("url")
+
+    if not url and isinstance(info.get("formats"), list):
+        audio_candidates = [
+            fmt
+            for fmt in info["formats"]
+            if isinstance(fmt, dict) and fmt.get("url") and fmt.get("acodec") != "none"
+        ]
+        if audio_candidates:
+            selected = audio_candidates[-1]
+            url = selected.get("url")
+
+    if not isinstance(url, str) or not url:
+        raise RuntimeError(f"No playable audio stream found for {video_id}")
+
+    headers = _coerce_headers(selected.get("http_headers") or info.get("http_headers"))
+    codec = _coerce_codec(selected, default=_coerce_codec(info))
+    bitrate = _coerce_bitrate(selected) or _coerce_bitrate(info)
+    return url, codec, bitrate, headers
+
+
+class StreamResolver:
+    """Resolves YouTube Music tracks to local file:// or remote stream URIs and downloads tracks."""
+
+    def __init__(
+        self,
+        storage: Storage,
+        creds_provider: Callable[[], AuthCredentials | None] | None = None,
+        cookie_file_provider: Callable[[], Path | None] | None = None,
+        ttl_sec: int = 7200,
+        ydl_factory: Callable[..., Any] | None = None,
+    ) -> None:
+        self._storage = storage
+        self._creds_provider = creds_provider
+        self._cookie_file_provider = cookie_file_provider
+        self._ttl_sec = int(ttl_sec)
+        self._ydl_factory = ydl_factory or _default_ydl_factory
+
+        self._cache_lock = threading.Lock()
+        self._cache: dict[tuple[str, AudioQuality], ResolvedStream] = {}
+
+        self._download_locks_guard = threading.Lock()
+        self._download_locks: dict[str, list[Any]] = {}
+        self._recent_download_meta: OrderedDict[str, tuple[str, int]] = OrderedDict()
+
+    @contextmanager
+    def _cookie_context(self) -> Iterator[Path | None]:
+        creds = self._creds_provider() if self._creds_provider is not None else None
+        if creds is not None:
+            with ephemeral_cookie_file(creds) as cookie_path:
+                yield cookie_path
+            return
+        if self._cookie_file_provider is not None:
+            yield self._cookie_file_provider()
+            return
+        yield None
+
+    @contextmanager
+    def _ydl_session(self, ydl_opts: dict[str, Any]) -> Iterator[Any]:
+        ydl = self._ydl_factory(ydl_opts)
+        if isinstance(ydl, AbstractContextManager) or (
+            hasattr(ydl, "__enter__") and hasattr(ydl, "__exit__")
+        ):
+            with ydl as active:
+                yield active
+        else:
+            yield ydl
+
+    @contextmanager
+    def _video_download_lock(self, video_id: str) -> Iterator[None]:
+        with self._download_locks_guard:
+            entry = self._download_locks.get(video_id)
+            if entry is None:
+                lock = threading.Lock()
+                self._download_locks[video_id] = [lock, 1]
+            else:
+                lock = entry[0]
+                entry[1] += 1
+        try:
+            with lock:
+                yield
+        finally:
+            with self._download_locks_guard:
+                entry = self._download_locks.get(video_id)
+                if entry is not None:
+                    entry[1] -= 1
+                    if entry[1] <= 0:
+                        del self._download_locks[video_id]
+
+    def _base_ydl_opts(
+        self,
+        quality: AudioQuality,
+        cookie_path: Path | None,
+    ) -> dict[str, Any]:
+        opts: dict[str, Any] = {
+            "format": QUALITY_FORMAT_MAP.get(quality, QUALITY_FORMAT_MAP[AudioQuality.BEST]),
+            "quiet": True,
+            "no_warnings": True,
+            "noprogress": True,
+            "noplaylist": True,
+            "extract_flat": False,
+            "logger": _SilentYDLLogger(),
+        }
+        if cookie_path is not None:
+            opts["cookiefile"] = str(cookie_path)
+        return opts
+
+    def resolve(
+        self,
+        video_id: str,
+        quality: AudioQuality = AudioQuality.BEST,
+        force_refresh: bool = False,
+    ) -> ResolvedStream:
+        """Resolve a video_id to a local file:// URI or a cached/fresh remote stream URI."""
+        clean_id = _validate_video_id(video_id)
+
+        local_path = self._storage.get_local_audio_path(clean_id)
+        if local_path is not None:
+            return ResolvedStream(
+                video_id=clean_id,
+                uri=local_path.resolve().as_uri(),
+                is_local=True,
+                codec=local_path.suffix.lstrip(".") or "opus",
+                bitrate=0,
+                expires_at=None,
+                http_headers={},
+            )
+
+        now = time.time()
+        cache_key = (clean_id, quality)
+        if not force_refresh:
+            with self._cache_lock:
+                cached = self._cache.get(cache_key)
+                if cached is not None and (
+                    cached.expires_at is None or now < cached.expires_at
+                ):
+                    return cached
+
+        url = f"https://music.youtube.com/watch?v={clean_id}"
+        with self._cookie_context() as cookie_path:
+            ydl_opts = self._base_ydl_opts(quality, cookie_path)
+            with self._ydl_session(ydl_opts) as ydl:
+                info = ydl.extract_info(url, download=False)
+
+        if not isinstance(info, dict):
+            raise RuntimeError(f"No playable audio stream found for {clean_id}")
+
+        stream_url, codec, bitrate, headers = _extract_stream_details(clean_id, info)
+        resolved = ResolvedStream(
+            video_id=clean_id,
+            uri=stream_url,
+            is_local=False,
+            codec=codec,
+            bitrate=bitrate,
+            expires_at=time.time() + self._ttl_sec,
+            http_headers=headers,
+        )
+        with self._cache_lock:
+            self._cache[cache_key] = resolved
+        return resolved
+
+    def invalidate(self, video_id: str) -> None:
+        """Remove any cached remote stream entries for video_id."""
+        with self._cache_lock:
+            stale_keys = [key for key in self._cache if key[0] == video_id]
+            for key in stale_keys:
+                del self._cache[key]
+
+    @staticmethod
+    def _locate_downloaded_file(
+        downloads_dir: Path,
+        tmp_stem: str,
+        info: dict[str, Any] | None,
+    ) -> Path:
+        if isinstance(info, dict):
+            requested = info.get("requested_downloads")
+            if isinstance(requested, list):
+                for item in requested:
+                    if isinstance(item, dict) and item.get("filepath"):
+                        candidate = Path(str(item["filepath"]))
+                        if candidate.is_file():
+                            return candidate
+            for key in ("filepath", "_filename"):
+                raw = info.get(key)
+                if raw:
+                    candidate = Path(str(raw))
+                    if candidate.is_file():
+                        return candidate
+
+        matches = [
+            p
+            for p in downloads_dir.glob(f"{tmp_stem}.*")
+            if p.is_file() and p.suffix not in {".part", ".ytdl"}
+        ]
+        if matches:
+            return matches[0]
+        raise RuntimeError("yt-dlp completed without producing an audio file")
+
+    def download_track(
+        self,
+        track: Track,
+        quality: AudioQuality = AudioQuality.BEST,
+        explicit: bool = True,
+        on_progress: Callable[[float], None] | None = None,
+    ) -> Path:
+        """Download a track atomically with 0o600 permissions and register in Storage."""
+        clean_id = _validate_video_id(track.video_id)
+        downloads_dir = ensure_secure_dir(self._storage.data_dir / "downloads")
+
+        with self._video_download_lock(clean_id):
+            existing = self._storage.get_local_audio_path(clean_id)
+            if existing is not None:
+                ensure_secure_file(existing)
+                if explicit:
+                    default_codec = existing.suffix.lstrip(".") or "opus"
+                    codec, bitrate = self._recent_download_meta.get(
+                        clean_id, (default_codec, 0)
+                    )
+                    self._storage.save_downloaded_track(
+                        track,
+                        existing,
+                        codec=codec,
+                        bitrate=bitrate,
+                        explicit=True,
+                    )
+                if on_progress is not None:
+                    on_progress(1.0)
+                return existing
+
+            tmp_stem = f".tmp-{clean_id}-{uuid.uuid4().hex}"
+            outtmpl = str(downloads_dir / f"{tmp_stem}.%(ext)s")
+
+            def _progress_hook(status_dict: dict[str, Any]) -> None:
+                if on_progress is None:
+                    return
+                status = status_dict.get("status")
+                if status == "downloading":
+                    total = status_dict.get("total_bytes") or status_dict.get(
+                        "total_bytes_estimate"
+                    )
+                    downloaded = status_dict.get("downloaded_bytes") or 0
+                    if total and total > 0:
+                        fraction = min(1.0, max(0.0, float(downloaded) / float(total)))
+                        on_progress(fraction)
+                elif status == "finished":
+                    on_progress(1.0)
+
+            url = f"https://music.youtube.com/watch?v={clean_id}"
+            try:
+                with self._cookie_context() as cookie_path:
+                    ydl_opts = self._base_ydl_opts(quality, cookie_path)
+                    ydl_opts["outtmpl"] = outtmpl
+                    ydl_opts["progress_hooks"] = [_progress_hook]
+                    with self._ydl_session(ydl_opts) as ydl:
+                        info = ydl.extract_info(url, download=True)
+
+                info_dict = info if isinstance(info, dict) else {}
+                tmp_file = self._locate_downloaded_file(downloads_dir, tmp_stem, info_dict)
+                ext = tmp_file.suffix.lstrip(".") or str(info_dict.get("ext") or "opus")
+                os.chmod(tmp_file, 0o600)
+
+                final_path = downloads_dir / f"{clean_id}.{ext}"
+                os.replace(tmp_file, final_path)
+                ensure_secure_file(final_path)
+
+                codec = _coerce_codec(info_dict, default=ext)
+                bitrate = _coerce_bitrate(info_dict)
+                self._recent_download_meta[clean_id] = (codec, bitrate)
+                self._recent_download_meta.move_to_end(clean_id)
+                while len(self._recent_download_meta) > 256:
+                    self._recent_download_meta.popitem(last=False)
+                self._storage.save_downloaded_track(
+                    track,
+                    final_path,
+                    codec=codec,
+                    bitrate=bitrate,
+                    explicit=explicit,
+                )
+                self.invalidate(clean_id)
+                return final_path
+            finally:
+                for leftover in downloads_dir.glob(f"{tmp_stem}*"):
+                    if leftover.is_file():
+                        leftover.unlink(missing_ok=True)
