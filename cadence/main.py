@@ -94,6 +94,7 @@ def _register_gresource() -> bool:
         Path(__file__).resolve().parent.parent / "build" / "data" / "cadence.gresource"
     )
     candidates.append(repo_bundle)
+    candidates.append(Path.home() / ".local" / "share" / "cadence" / "cadence.gresource")
     candidates.append(Path("/usr/share/cadence/cadence.gresource"))
     candidates.append(Path("/app/share/cadence/cadence.gresource"))
 
@@ -125,6 +126,7 @@ class CadenceApplication(Adw.Application):
         self._onboarded_this_session = False
 
         self._worker_pool: WorkerPool | None = None
+        self._artwork_pool: WorkerPool | None = None
         self._storage: Storage | None = None
         self._credential_store: CredentialStore | None = None
         self._creds: AuthCredentials | None = None
@@ -155,7 +157,8 @@ class CadenceApplication(Adw.Application):
         cache_dir = _xdg_dir("XDG_CACHE_HOME", Path(".cache"))
         config_dir = _xdg_dir("XDG_CONFIG_HOME", Path(".config"))
 
-        self._worker_pool = WorkerPool(max_workers=4)
+        self._worker_pool = WorkerPool(max_workers=8)
+        self._artwork_pool = WorkerPool(max_workers=4)
         self._storage = Storage(data_dir=data_dir, cache_dir=cache_dir)
         self._credential_store = get_credential_store(config_dir=config_dir)
 
@@ -212,7 +215,7 @@ class CadenceApplication(Adw.Application):
 
         self._artwork_cache = ArtworkCache(
             cache_dir=cache_dir / "artwork",
-            worker_pool=self._worker_pool,
+            worker_pool=self._artwork_pool,
         )
         self._theme_manager = ThemeManager(settings=self._settings)
         self._mpris = MprisService(
@@ -235,16 +238,23 @@ class CadenceApplication(Adw.Application):
             return None
 
     def _load_app_stylesheet_and_icons(self) -> None:
+        Gtk.Window.set_default_icon_name(APP_ID)
         display = Gdk.Display.get_default()
         if display is None:
             return
 
-        if self._resource_loaded:
-            try:
-                icon_theme = Gtk.IconTheme.get_for_display(display)
+        try:
+            icon_theme = Gtk.IconTheme.get_for_display(display)
+            if self._resource_loaded:
                 icon_theme.add_resource_path(f"{RESOURCE_PREFIX}/icons")
-            except Exception as exc:
-                logger.debug("Failed to register icon resource path: %s", exc)
+            repo_icons = Path(__file__).resolve().parent.parent / "data" / "icons"
+            if repo_icons.is_dir():
+                icon_theme.add_search_path(str(repo_icons))
+            user_icons = Path.home() / ".local" / "share" / "icons"
+            if user_icons.is_dir():
+                icon_theme.add_search_path(str(user_icons))
+        except Exception as exc:
+            logger.debug("Failed to register icon paths: %s", exc)
 
         provider = Gtk.CssProvider()
         loaded_css = False
@@ -499,6 +509,12 @@ class CadenceApplication(Adw.Application):
                 self._worker_pool.shutdown(wait=True)
         except Exception as exc:
             logger.debug("WorkerPool shutdown error: %s", exc)
+
+        try:
+            if self._artwork_pool is not None:
+                self._artwork_pool.shutdown(wait=False)
+        except Exception as exc:
+            logger.debug("ArtworkPool shutdown error: %s", exc)
 
         try:
             if self._storage is not None:

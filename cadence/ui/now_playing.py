@@ -1,4 +1,4 @@
-"""Expandable Apple Music / BitChord-inspired Now Playing full-window view."""
+"""Expandable Metrolist-inspired Now Playing full-window view."""
 
 from __future__ import annotations
 
@@ -16,17 +16,20 @@ from gi.repository import Adw, Gdk, Gio, GLib, Gtk, Pango
 
 from cadence.audio.player import AudioPlayer, PlaybackState
 from cadence.core.lyrics import LyricsService
-from cadence.core.models import RepeatMode, Track
+from cadence.core.models import AudioQuality, RepeatMode, Track
+from cadence.core.storage import Storage
+from cadence.core.stream_resolver import StreamResolver
 from cadence.core.workers import WorkerPool
+from cadence.core.ytm_client import YTMClient
 from cadence.ui.artwork import ArtworkCache
 from cadence.ui.player_bar import format_duration
 from cadence.ui.queue_lyrics_pane import QueueLyricsPane, _create_blurred_texture
 
-_HERO_ART_SIZE = 300
+_HERO_ART_SIZE = 320
 
 
 class NowPlayingView(Gtk.Overlay):
-    """Immersive expandable Now Playing view with large cover art, controls, and lyrics/queue."""
+    """Immersive Metrolist-inspired Now Playing view with large cover art, expressive controls, and lyrics/queue."""
 
     def __init__(
         self,
@@ -37,6 +40,10 @@ class NowPlayingView(Gtk.Overlay):
         worker_pool: WorkerPool,
         settings: Gio.Settings | None,
         on_collapse: Callable[[], None],
+        ytm_client: YTMClient | None = None,
+        storage: Storage | None = None,
+        stream_resolver: StreamResolver | None = None,
+        on_toast: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__()
         self.add_css_class("cadence-now-playing")
@@ -47,6 +54,10 @@ class NowPlayingView(Gtk.Overlay):
         self._worker_pool = worker_pool
         self._settings = settings
         self._on_collapse = on_collapse
+        self._ytm_client = ytm_client
+        self._storage = storage
+        self._stream_resolver = stream_resolver
+        self._on_toast = on_toast
 
         self._seeking = False
         self._seek_debounce_id: int | None = None
@@ -63,7 +74,7 @@ class NowPlayingView(Gtk.Overlay):
         self._backdrop_picture = Gtk.Picture()
         self._backdrop_picture.set_content_fit(Gtk.ContentFit.COVER)
         self._backdrop_picture.set_can_shrink(True)
-        self._backdrop_picture.set_opacity(0.24)
+        self._backdrop_picture.set_opacity(0.28)
         self._backdrop_picture.set_hexpand(True)
         self._backdrop_picture.set_vexpand(True)
         self.set_child(self._backdrop_picture)
@@ -71,7 +82,7 @@ class NowPlayingView(Gtk.Overlay):
         fg_toolbar = Adw.ToolbarView()
         fg_toolbar.add_css_class("cadence-ambient")
 
-        # Header with Collapse button (left) and Minimize/Maximize/Close (right)
+        # Top Bar: Collapse chevron (left), Now Playing + Album (center), Min/Max/Close (right)
         header = Adw.HeaderBar()
         header.add_css_class("flat")
         header.set_show_end_title_buttons(True)
@@ -88,7 +99,7 @@ class NowPlayingView(Gtk.Overlay):
         header.set_title_widget(self._header_title)
         fg_toolbar.add_top_bar(header)
 
-        # Two-column split (Left: Cover Art + Info + Controls | Right: Lyrics / Up Next)
+        # Desktop Two-Column Split (Metrolist Desktop / Tablet style)
         paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
         paned.set_wide_handle(True)
         paned.set_resize_start_child(True)
@@ -97,15 +108,15 @@ class NowPlayingView(Gtk.Overlay):
         paned.set_shrink_end_child(False)
         paned.set_position(560)
 
-        # --- Left Column: Cover Art & Playback Controls ---
+        # --- Left Column: Hero Cover Art, Left-Aligned Metadata + Heart/Download, Slim Slider, Expressive Controls ---
         left_scroll = Gtk.ScrolledWindow()
         left_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
 
         left_clamp = Adw.Clamp()
-        left_clamp.set_maximum_size(440)
+        left_clamp.set_maximum_size(400)
         left_clamp.set_valign(Gtk.Align.CENTER)
-        left_clamp.set_margin_top(20)
-        left_clamp.set_margin_bottom(28)
+        left_clamp.set_margin_top(16)
+        left_clamp.set_margin_bottom(24)
         left_clamp.set_margin_start(28)
         left_clamp.set_margin_end(28)
 
@@ -113,7 +124,7 @@ class NowPlayingView(Gtk.Overlay):
         left_box.set_valign(Gtk.Align.CENTER)
         left_box.set_halign(Gtk.Align.FILL)
 
-        # Large Rounded Cover Art (strictly 300x300)
+        # Prominent Rounded Cover Art (strictly 320x320)
         art_frame = Gtk.Box()
         art_frame.set_size_request(_HERO_ART_SIZE, _HERO_ART_SIZE)
         art_frame.set_halign(Gtk.Align.CENTER)
@@ -140,36 +151,49 @@ class NowPlayingView(Gtk.Overlay):
         art_frame.append(self._art_stack)
         left_box.append(art_frame)
 
-        # Track Title, Artist, Album
-        meta_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        meta_box.set_halign(Gtk.Align.CENTER)
+        # Metrolist-style Metadata Row: Title + Artist on left, Like & Download actions on right
+        meta_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        meta_row.set_valign(Gtk.Align.CENTER)
+
+        meta_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        meta_text.set_hexpand(True)
 
         self._title_label = Gtk.Label(label="Nothing Playing")
-        self._title_label.add_css_class("title-1")
+        self._title_label.add_css_class("title-2")
+        self._title_label.set_xalign(0.0)
         self._title_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self._title_label.set_max_width_chars(30)
-        self._title_label.set_justify(Gtk.Justification.CENTER)
-        meta_box.append(self._title_label)
+        self._title_label.set_max_width_chars(24)
+        meta_text.append(self._title_label)
 
         self._artist_label = Gtk.Label(label="")
-        self._artist_label.add_css_class("title-4")
         self._artist_label.add_css_class("dim-label")
+        self._artist_label.set_xalign(0.0)
         self._artist_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self._artist_label.set_max_width_chars(34)
-        self._artist_label.set_justify(Gtk.Justification.CENTER)
-        meta_box.append(self._artist_label)
+        self._artist_label.set_max_width_chars(30)
+        meta_text.append(self._artist_label)
 
-        self._album_label = Gtk.Label(label="")
-        self._album_label.add_css_class("caption")
-        self._album_label.add_css_class("dim-label")
-        self._album_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self._album_label.set_max_width_chars(38)
-        self._album_label.set_justify(Gtk.Justification.CENTER)
-        meta_box.append(self._album_label)
+        meta_row.append(meta_text)
 
-        left_box.append(meta_box)
+        self._like_btn = Gtk.ToggleButton()
+        self._like_btn.set_icon_name("emblem-favorite-symbolic")
+        self._like_btn.add_css_class("flat")
+        self._like_btn.add_css_class("circular")
+        self._like_btn.set_valign(Gtk.Align.CENTER)
+        self._like_btn.set_tooltip_text("Like / Unlike")
+        self._like_btn.connect("toggled", self._on_like_toggled)
+        meta_row.append(self._like_btn)
 
-        # Seek Bar
+        self._download_btn = Gtk.Button.new_from_icon_name("folder-download-symbolic")
+        self._download_btn.add_css_class("flat")
+        self._download_btn.add_css_class("circular")
+        self._download_btn.set_valign(Gtk.Align.CENTER)
+        self._download_btn.set_tooltip_text("Download for Offline")
+        self._download_btn.connect("clicked", self._on_download_clicked)
+        meta_row.append(self._download_btn)
+
+        left_box.append(meta_row)
+
+        # Metrolist "Slim-Cut" Seek Bar
         seek_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self._seek_adj = Gtk.Adjustment(
             value=0.0, lower=0.0, upper=100.0, step_increment=1.0, page_increment=10.0
@@ -179,6 +203,7 @@ class NowPlayingView(Gtk.Overlay):
         )
         self._seek_scale.set_draw_value(False)
         self._seek_scale.set_hexpand(True)
+        self._seek_scale.add_css_class("cadence-metrolist-slider")
 
         gesture = Gtk.GestureClick()
         gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
@@ -205,7 +230,7 @@ class NowPlayingView(Gtk.Overlay):
         seek_col.append(time_row)
         left_box.append(seek_col)
 
-        # Transport Row (Shuffle, Prev, Large Play/Pause, Next, Repeat)
+        # Material 3 Expressive / Metrolist Transport Row
         transport = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
         transport.set_halign(Gtk.Align.CENTER)
 
@@ -220,14 +245,14 @@ class NowPlayingView(Gtk.Overlay):
         prev_btn = Gtk.Button.new_from_icon_name("media-skip-backward-symbolic")
         prev_btn.add_css_class("flat")
         prev_btn.add_css_class("circular")
+        prev_btn.add_css_class("cadence-transport-btn")
         prev_btn.set_tooltip_text("Previous")
         prev_btn.connect("clicked", lambda _b: self._player.previous())
         transport.append(prev_btn)
 
         self._play_btn = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
         self._play_btn.add_css_class("suggested-action")
-        self._play_btn.add_css_class("circular")
-        self._play_btn.add_css_class("cadence-hero-play-btn")
+        self._play_btn.add_css_class("cadence-metrolist-play-btn")
         self._play_btn.set_tooltip_text("Play / Pause")
         self._play_btn.connect("clicked", lambda _b: self._player.toggle_play_pause())
         transport.append(self._play_btn)
@@ -235,6 +260,7 @@ class NowPlayingView(Gtk.Overlay):
         next_btn = Gtk.Button.new_from_icon_name("media-skip-forward-symbolic")
         next_btn.add_css_class("flat")
         next_btn.add_css_class("circular")
+        next_btn.add_css_class("cadence-transport-btn")
         next_btn.set_tooltip_text("Next")
         next_btn.connect("clicked", lambda _b: self._player.next())
         transport.append(next_btn)
@@ -256,11 +282,18 @@ class NowPlayingView(Gtk.Overlay):
         vol_row.append(vol_low)
 
         self._vol_adj = Gtk.Adjustment(
-            value=self._player.volume, lower=0.0, upper=1.0, step_increment=0.05, page_increment=0.1
+            value=self._player.volume,
+            lower=0.0,
+            upper=1.0,
+            step_increment=0.05,
+            page_increment=0.1,
         )
-        vol_scale = Gtk.Scale(orientation=Gtk.Orientation.HORIZONTAL, adjustment=self._vol_adj)
+        vol_scale = Gtk.Scale(
+            orientation=Gtk.Orientation.HORIZONTAL, adjustment=self._vol_adj
+        )
         vol_scale.set_draw_value(False)
         vol_scale.set_hexpand(True)
+        vol_scale.add_css_class("cadence-metrolist-slider")
         self._vol_adj.connect("value-changed", self._on_volume_changed)
         vol_row.append(vol_scale)
 
@@ -273,7 +306,15 @@ class NowPlayingView(Gtk.Overlay):
         left_scroll.set_child(left_clamp)
         paned.set_start_child(left_scroll)
 
-        # --- Right Column: Lyrics & Up Next Queue ---
+        # --- Right Column: Glassmorphic Lyrics & Up Next Surface ---
+        right_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        right_wrap.set_margin_top(12)
+        right_wrap.set_margin_bottom(18)
+        right_wrap.set_margin_start(10)
+        right_wrap.set_margin_end(20)
+        right_wrap.add_css_class("cadence-np-panel")
+        right_wrap.set_overflow(Gtk.Overflow.HIDDEN)
+
         self._side_pane = QueueLyricsPane(
             player=self._player,
             lyrics_service=self._lyrics_service,
@@ -282,7 +323,9 @@ class NowPlayingView(Gtk.Overlay):
             settings=self._settings,
         )
         self._side_pane.set_size_request(280, -1)
-        paned.set_end_child(self._side_pane)
+        self._side_pane.set_vexpand(True)
+        right_wrap.append(self._side_pane)
+        paned.set_end_child(right_wrap)
 
         fg_toolbar.set_content(paned)
         self.add_overlay(fg_toolbar)
@@ -321,6 +364,66 @@ class NowPlayingView(Gtk.Overlay):
         finally:
             self._syncing_controls = False
 
+    def _on_like_toggled(self, btn: Gtk.ToggleButton) -> None:
+        if self._syncing_controls:
+            return
+        track = self._player.current_track
+        if track is None or self._ytm_client is None:
+            return
+        if not self._ytm_client.is_authenticated:
+            self._syncing_controls = True
+            btn.set_active(False)
+            self._syncing_controls = False
+            if self._on_toast:
+                self._on_toast("Sign in to like songs")
+            return
+        liked = btn.get_active()
+        rating = "LIKE" if liked else "INDIFFERENT"
+        track.is_liked = liked
+        if liked:
+            btn.add_css_class("accent")
+        else:
+            btn.remove_css_class("accent")
+
+        self._worker_pool.submit(
+            self._ytm_client.rate_song,
+            track.video_id,
+            rating,
+            on_success=lambda _ok: self._on_toast(
+                "Added to Liked Songs" if liked else "Removed from Liked Songs"
+            )
+            if self._on_toast
+            else None,
+            on_error=lambda exc: self._on_toast(f"Could not update like: {exc}")
+            if self._on_toast
+            else None,
+        )
+
+    def _on_download_clicked(self, _btn: Gtk.Button) -> None:
+        track = self._player.current_track
+        if track is None or self._stream_resolver is None:
+            return
+        if self._on_toast:
+            self._on_toast(f"Downloading {track.title}…")
+        quality = AudioQuality.BEST
+        if self._settings is not None:
+            try:
+                quality = AudioQuality(self._settings.get_string("audio-quality"))
+            except Exception:
+                quality = AudioQuality.BEST
+        self._worker_pool.submit(
+            self._stream_resolver.download_track,
+            track,
+            quality=quality,
+            explicit=True,
+            on_success=lambda _p: self._on_toast(f"Downloaded {track.title}")
+            if self._on_toast
+            else None,
+            on_error=lambda exc: self._on_toast(f"Download failed: {exc}")
+            if self._on_toast
+            else None,
+        )
+
     def _on_shuffle_toggled(self, btn: Gtk.ToggleButton) -> None:
         if self._syncing_controls:
             return
@@ -345,16 +448,31 @@ class NowPlayingView(Gtk.Overlay):
             self._header_title.set_subtitle("")
             self._title_label.set_text("Nothing Playing")
             self._artist_label.set_text("")
-            self._album_label.set_text("")
             self._current_thumb_url = None
             self._art_stack.set_visible_child_name("placeholder")
             self._backdrop_picture.set_paintable(None)
+            self._like_btn.set_sensitive(False)
+            self._download_btn.set_sensitive(False)
             return
+
+        self._like_btn.set_sensitive(True)
+        self._download_btn.set_sensitive(True)
+        self._syncing_controls = True
+        try:
+            self._like_btn.set_active(bool(track.is_liked))
+            if track.is_liked:
+                self._like_btn.add_css_class("accent")
+            else:
+                self._like_btn.remove_css_class("accent")
+        finally:
+            self._syncing_controls = False
 
         self._header_title.set_subtitle(track.album or "")
         self._title_label.set_text(track.title or "Unknown Title")
-        self._artist_label.set_text(track.artist_display)
-        self._album_label.set_text(track.album or "")
+        subtitle = track.artist_display
+        if track.album:
+            subtitle = f"{subtitle} • {track.album}"
+        self._artist_label.set_text(subtitle)
 
         if track.duration_sec > 0:
             self._seek_adj.set_upper(max(1.0, float(track.duration_sec)))
@@ -413,10 +531,13 @@ class NowPlayingView(Gtk.Overlay):
     def _update_play_icon(self, state: PlaybackState) -> None:
         if state == PlaybackState.PLAYING:
             self._play_btn.set_icon_name("media-playback-pause-symbolic")
+            self._play_btn.add_css_class("playing")
         elif state == PlaybackState.BUFFERING:
             self._play_btn.set_icon_name("content-loading-symbolic")
+            self._play_btn.remove_css_class("playing")
         else:
             self._play_btn.set_icon_name("media-playback-start-symbolic")
+            self._play_btn.remove_css_class("playing")
 
     def _on_duration_changed(self, _player: Any, duration_sec: float) -> None:
         if duration_sec > 0:
@@ -469,6 +590,8 @@ class NowPlayingView(Gtk.Overlay):
             return
         self._syncing_controls = True
         try:
-            self._vol_adj.set_value(max(0.0, min(1.0, float(self._settings.get_double("volume")))))
+            self._vol_adj.set_value(
+                max(0.0, min(1.0, float(self._settings.get_double("volume"))))
+            )
         finally:
             self._syncing_controls = False

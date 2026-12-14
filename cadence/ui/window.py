@@ -104,6 +104,8 @@ class CadenceWindow(Adw.ApplicationWindow):
 
         # Root stack toggles smoothly between Main Browse View and Expandable Now Playing View
         self._root_stack = Gtk.Stack()
+        self._root_stack.set_hhomogeneous(False)
+        self._root_stack.set_vhomogeneous(False)
         self._root_stack.set_transition_type(Gtk.StackTransitionType.SLIDE_UP_DOWN)
         self._root_stack.set_transition_duration(260)
 
@@ -230,6 +232,8 @@ class CadenceWindow(Adw.ApplicationWindow):
         content_box.append(self._auth_banner)
 
         self._main_stack = Gtk.Stack()
+        self._main_stack.set_hhomogeneous(False)
+        self._main_stack.set_vhomogeneous(False)
         self._main_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
         self._main_stack.set_vexpand(True)
         self._populate_views()
@@ -252,7 +256,7 @@ class CadenceWindow(Adw.ApplicationWindow):
 
         self._root_stack.add_named(outer_toolbar, "main")
 
-        # --- Page 2: Expandable Apple Music / BitChord-Style Now Playing View ---
+        # --- Page 2: Expandable Metrolist-Inspired Now Playing View ---
         self._now_playing_view = NowPlayingView(
             player=self._player,
             lyrics_service=self._lyrics_service,
@@ -260,6 +264,10 @@ class CadenceWindow(Adw.ApplicationWindow):
             worker_pool=self._worker_pool,
             settings=self._settings,
             on_collapse=self.collapse_now_playing,
+            ytm_client=self._ytm_client,
+            storage=self._storage,
+            stream_resolver=self._stream_resolver,
+            on_toast=self.show_toast,
         )
         self._root_stack.add_named(self._now_playing_view, "now-playing")
         self._root_stack.set_visible_child_name("main")
@@ -465,6 +473,7 @@ class CadenceWindow(Adw.ApplicationWindow):
 
         title = _TITLE_MAP.get(key, "Cadence")
         self._content_title.set_subtitle(title)
+        self._root_stack.set_visible_child_name("main")
         self._main_stack.set_visible_child_name(key)
 
         view = self._views.get(key)
@@ -478,6 +487,7 @@ class CadenceWindow(Adw.ApplicationWindow):
         if record_history:
             self._push_history("album", album)
         self._content_title.set_subtitle(album.title or "Album")
+        self._root_stack.set_visible_child_name("main")
         self._main_stack.set_visible_child_name("detail")
         self._detail_view.show_album(album)
 
@@ -486,6 +496,7 @@ class CadenceWindow(Adw.ApplicationWindow):
         if record_history:
             self._push_history("artist", artist)
         self._content_title.set_subtitle(artist.name or "Artist")
+        self._root_stack.set_visible_child_name("main")
         self._main_stack.set_visible_child_name("detail")
         self._detail_view.show_artist(artist)
 
@@ -494,6 +505,7 @@ class CadenceWindow(Adw.ApplicationWindow):
         if record_history:
             self._push_history("playlist", playlist)
         self._content_title.set_subtitle(playlist.title or "Playlist")
+        self._root_stack.set_visible_child_name("main")
         self._main_stack.set_visible_child_name("detail")
         self._detail_view.show_playlist(playlist)
 

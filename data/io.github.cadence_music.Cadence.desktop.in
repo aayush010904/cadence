@@ -8,3 +8,4 @@ Type=Application
 Categories=AudioVideo;Audio;Music;Player;GTK;
 Keywords=Music;YouTube;Streaming;Audio;Player;
 StartupNotify=true
+StartupWMClass=@APP_ID@

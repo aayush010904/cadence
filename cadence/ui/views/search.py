@@ -175,6 +175,10 @@ class SearchView(Gtk.Box):
         self._debounce_id = GLib.timeout_add(350, _fire)
 
     def _execute_search(self) -> None:
+        if self._debounce_id is not None:
+            GLib.source_remove(self._debounce_id)
+            self._debounce_id = None
+
         query = self._search_entry.get_text().strip()
         if not query:
             self._show_initial_prompt()
@@ -183,6 +187,7 @@ class SearchView(Gtk.Box):
         self._generation += 1
         gen = self._generation
         filter_type = self._active_filter
+        self._worker_pool.cancel_key_generation("search-query")
 
         self._clear_results()
         spinner = Gtk.Spinner()

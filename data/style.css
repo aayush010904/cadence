@@ -23,15 +23,47 @@
   border-radius: 8px;
 }
 
-/* Expandable Now Playing view */
+/* Expandable Metrolist-inspired Now Playing view */
 .cadence-hero-art {
-  border-radius: 18px;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.32);
+  border-radius: 22px;
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.36);
 }
 
-.cadence-hero-play-btn {
-  min-width: 52px;
-  min-height: 52px;
+.cadence-metrolist-play-btn {
+  min-width: 64px;
+  min-height: 54px;
+  border-radius: 9999px;
+  transition: border-radius 200ms ease, transform 150ms ease;
+}
+
+.cadence-metrolist-play-btn.playing {
+  border-radius: 18px;
+}
+
+.cadence-metrolist-play-btn:hover {
+  transform: scale(1.04);
+}
+
+.cadence-transport-btn {
+  min-width: 42px;
+  min-height: 42px;
+}
+
+.cadence-metrolist-slider trough {
+  min-height: 4px;
+  border-radius: 9999px;
+}
+
+.cadence-metrolist-slider slider {
+  min-width: 14px;
+  min-height: 14px;
+  border-radius: 9999px;
+}
+
+.cadence-np-panel {
+  border-radius: 18px;
+  background-color: color-mix(in srgb, var(--window-bg-color) 62%, transparent);
+  border: 1px solid color-mix(in srgb, var(--border-color, rgba(127, 127, 127, 0.25)) 55%, transparent);
 }
 
 /* Translucent header bar surface */
