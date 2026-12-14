@@ -1,0 +1,36 @@
+#!@PYTHON@
+
+import os
+import signal
+import sys
+
+import gi
+
+gi.require_version('Gtk', '4.0')
+gi.require_version('Adw', '1')
+gi.require_version('Gst', '1.0')
+
+from gi.repository import Gio
+
+PKGDATADIR = '@pkgdatadir@'
+LOCALEDIR = '@localedir@'
+
+
+def main() -> int:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+
+    resource_path = os.environ.get(
+        'CADENCE_GRESOURCE_PATH',
+        os.path.join(PKGDATADIR, 'cadence.gresource'),
+    )
+    if os.path.exists(resource_path):
+        resource = Gio.Resource.load(resource_path)
+        resource._register()
+
+    from cadence.main import main as app_main
+
+    return app_main()
+
+
+if __name__ == '__main__':
+    sys.exit(main())

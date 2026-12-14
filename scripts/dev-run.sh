@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+if [[ ! -d ".venv" ]]; then
+  python3 -m venv --system-site-packages .venv
+  .venv/bin/pip install --upgrade pip
+  .venv/bin/pip install ytmusicapi yt-dlp requests pytest
+fi
+
+if [[ ! -f "build/build.ninja" ]]; then
+  meson setup build
+fi
+
+meson compile -C build
+
+export GSETTINGS_SCHEMA_DIR="$ROOT_DIR/build/data"
+export CADENCE_GRESOURCE_PATH="$ROOT_DIR/build/data/cadence.gresource"
+
+exec "$ROOT_DIR/.venv/bin/python" -m cadence "$@"

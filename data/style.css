@@ -1,0 +1,9 @@
+/* Cadence base stylesheet (expanded in Milestone 4) */
+
+.cadence-player-bar {
+  padding: 6px 12px;
+}
+
+.cadence-card {
+  border-radius: 12px;
+}

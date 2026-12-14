@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Cadence
+Comment=Native YouTube Music client for GNOME
+Exec=cadence
+Icon=@APP_ID@
+Terminal=false
+Type=Application
+Categories=AudioVideo;Audio;Music;Player;GTK;
+Keywords=Music;YouTube;Streaming;Audio;Player;
+StartupNotify=true
