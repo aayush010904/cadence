@@ -747,3 +747,129 @@ def test_real_playbin3_instantiation_and_mpris_signals(tmp_path: Path) -> None:
         player.shutdown()
         pool.shutdown()
         storage.close()
+
+
+def test_stop_and_error_clear_current_stream_so_play_recovers(tmp_path: Path) -> None:
+    resolver = MagicMock()
+    resolver.resolve.side_effect = [
+        ResolvedStream(
+            video_id="rec_vid",
+            uri="https://stream.example.com/v1.opus",
+            is_local=False,
+            codec="opus",
+            bitrate=160,
+        ),
+        ResolvedStream(
+            video_id="rec_vid",
+            uri="https://stream.example.com/v2.opus",
+            is_local=False,
+            codec="opus",
+            bitrate=160,
+        ),
+        ResolvedStream(
+            video_id="rec_vid",
+            uri="https://stream.example.com/v3.opus",
+            is_local=False,
+            codec="opus",
+            bitrate=160,
+        ),
+        ResolvedStream(
+            video_id="rec_vid",
+            uri="https://stream.example.com/v4.opus",
+            is_local=False,
+            codec="opus",
+            bitrate=160,
+        ),
+        ResolvedStream(
+            video_id="rec_vid",
+            uri="https://stream.example.com/v5.opus",
+            is_local=False,
+            codec="opus",
+            bitrate=160,
+        ),
+    ]
+
+    player, playbin, storage, pool = _make_player(tmp_path, resolver=resolver)
+    try:
+        errors: list[str] = []
+        player.connect("error-occurred", lambda _p, msg: errors.append(msg))
+
+        t = _make_track("rec_vid", duration=200)
+        player.play_track(t)
+        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/v1.opus")
+
+        # stop() clears _current_stream so play() re-resolves instead of reusing v1
+        player.stop()
+        with player._lock:
+            assert player._current_stream is None
+        player.play()
+        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/v2.opus")
+        assert resolver.resolve.call_count == 2
+
+        # Exhaust 403 retry budget (v2 -> 403 -> retry v3 -> 403 -> error-occurred)
+        playbin.bus.emit_message(
+            FakeMessage(Gst.MessageType.ERROR, error=("HTTP 403 Forbidden", "status 403"))
+        )
+        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/v3.opus")
+        playbin.bus.emit_message(
+            FakeMessage(Gst.MessageType.ERROR, error=("HTTP 403 Forbidden", "status 403"))
+        )
+        _wait_until(lambda: len(errors) == 1)
+
+        with player._lock:
+            assert player._current_stream is None
+            assert player._retry_attempted is False
+
+        # play() after terminal error resolves fresh URI (v4) and restores 1-retry budget
+        player.play()
+        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/v4.opus")
+        playbin.bus.emit_message(
+            FakeMessage(Gst.MessageType.ERROR, error=("HTTP 403 Forbidden", "status 403"))
+        )
+        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/v5.opus")
+        assert resolver.resolve.call_count == 5
+        assert len(errors) == 1
+    finally:
+        player.shutdown()
+        pool.shutdown()
+        storage.close()
+
+
+def test_mpris_set_property_delegates_to_locked_player_methods(tmp_path: Path) -> None:
+    t1 = _make_track("m1")
+    t2 = _make_track("m2")
+    app = MagicMock()
+    player, playbin, storage, pool = _make_player(tmp_path)
+    mpris = MprisService(player=player, app=app)
+    try:
+        player.play_queue([t1, t2], start_index=0)
+        _wait_until(lambda: player.state == PlaybackState.PLAYING)
+
+        repeat_calls: list[RepeatMode] = []
+        shuffle_calls: list[bool] = []
+        orig_repeat = player.set_repeat_mode
+        orig_shuffle = player.set_shuffle
+
+        def _spy_repeat(mode: RepeatMode) -> None:
+            repeat_calls.append(mode)
+            orig_repeat(mode)
+
+        def _spy_shuffle(enabled: bool) -> None:
+            shuffle_calls.append(enabled)
+            orig_shuffle(enabled)
+
+        player.set_repeat_mode = _spy_repeat  # type: ignore[method-assign]
+        player.set_shuffle = _spy_shuffle  # type: ignore[method-assign]
+
+        assert mpris.set_property(MPRIS_PLAYER_IFACE, "LoopStatus", GLib.Variant("s", "Track"))
+        assert mpris.set_property(MPRIS_PLAYER_IFACE, "Shuffle", GLib.Variant("b", True))
+
+        assert repeat_calls == [RepeatMode.ONE]
+        assert shuffle_calls == [True]
+        assert player.queue.repeat_mode == RepeatMode.ONE
+        assert player.queue.shuffle is True
+    finally:
+        mpris.shutdown()
+        player.shutdown()
+        pool.shutdown()
+        storage.close()

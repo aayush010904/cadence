@@ -64,6 +64,8 @@ class SecretRedactingFilter(logging.Filter):
             formatted_msg = str(record.msg)
         record.msg = redact_secrets(formatted_msg)
         record.args = None
+        if record.exc_info and not record.exc_text:
+            record.exc_text = logging.Formatter().formatException(record.exc_info)
         if record.exc_text:
             record.exc_text = redact_secrets(record.exc_text)
         return True

@@ -12,7 +12,7 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib, GObject, Gst  # type: ignore[import-not-found]
 
-from cadence.core.models import AudioQuality, Track
+from cadence.core.models import AudioQuality, RepeatMode, Track
 from cadence.core.queue import QueueManager
 from cadence.core.scrobbler import ListenBrainzScrobbler
 from cadence.core.storage import Storage
@@ -368,8 +368,7 @@ class AudioPlayer(GObject.Object):
         with self._lock:
             state = self._state
             current = self._active_track or self._queue.current_track
-            has_stream = self._current_stream is not None
-        if state == PlaybackState.PAUSED or (state == PlaybackState.STOPPED and has_stream):
+        if state == PlaybackState.PAUSED:
             self._playbin.set_state(Gst.State.PLAYING)
             self._set_state(PlaybackState.PLAYING)
         elif state == PlaybackState.STOPPED and current is not None:
@@ -396,10 +395,12 @@ class AudioPlayer(GObject.Object):
         self._worker_pool.cancel_key_generation(_CANCEL_PREFETCH)
         with self._lock:
             self._playback_generation += 1
+            self._current_stream = None
             self._prefetched_stream = None
             self._pending_gapless_track = None
             self._pending_gapless_stream = None
             self._pending_seek_sec = None
+            self._retry_attempted = False
             self._last_position_sec = 0.0
         self._stop_position_timer()
         self._playbin.set_state(Gst.State.NULL)
@@ -441,6 +442,30 @@ class AudioPlayer(GObject.Object):
                 self._settings.set_double("volume", clamped)
             finally:
                 self._syncing_volume_setting = False
+
+    def set_repeat_mode(self, mode: RepeatMode) -> None:
+        """Update queue repeat mode thread-safely and refresh gapless prefetch."""
+        target = RepeatMode(mode)
+        with self._lock:
+            if self._queue.repeat_mode == target:
+                return
+            self._queue.repeat_mode = target
+            is_active = self._state in (PlaybackState.PLAYING, PlaybackState.BUFFERING)
+        self.emit("queue-changed")
+        if is_active and self._get_gapless_enabled():
+            self._prefetch_next()
+
+    def set_shuffle(self, enabled: bool) -> None:
+        """Enable or disable queue shuffle thread-safely and refresh gapless prefetch."""
+        target = bool(enabled)
+        with self._lock:
+            if self._queue.shuffle == target:
+                return
+            self._queue.set_shuffle(target)
+            is_active = self._state in (PlaybackState.PLAYING, PlaybackState.BUFFERING)
+        self.emit("queue-changed")
+        if is_active and self._get_gapless_enabled():
+            self._prefetch_next()
 
     def next(self) -> None:
         """Advance to the next track in the queue (or trigger autoplay at tail)."""
@@ -854,8 +879,26 @@ class AudioPlayer(GObject.Object):
             self._pending_gapless_stream = None
             self._prefetched_stream = None
             self._current_stream = gapless_stream
-            advanced = self._queue.next_track(manual=False)
-            new_track = advanced if advanced is not None else gapless_track
+
+            peeked = self._queue.peek_next()
+            if peeked is not None and peeked.video_id == gapless_track.video_id:
+                advanced = self._queue.next_track(manual=False)
+                new_track = advanced if advanced is not None else gapless_track
+            else:
+                match_idx = next(
+                    (
+                        idx
+                        for idx, item in enumerate(self._queue.tracks)
+                        if item.video_id == gapless_track.video_id
+                    ),
+                    -1,
+                )
+                if match_idx >= 0:
+                    jumped = self._queue.jump_to(match_idx)
+                    new_track = jumped if jumped is not None else gapless_track
+                else:
+                    new_track = gapless_track
+
             self._active_track = new_track
             self._retry_attempted = False
             self._scrobbled_current_play = False
@@ -919,6 +962,14 @@ class AudioPlayer(GObject.Object):
             self._resolver.invalidate(retry_track.video_id)
             self._start_resolve_track(retry_track, start_pos=saved_pos, is_retry=True)
             return
+
+        with self._lock:
+            self._current_stream = None
+            self._prefetched_stream = None
+            self._pending_gapless_track = None
+            self._pending_gapless_stream = None
+            self._pending_seek_sec = None
+            self._retry_attempted = False
 
         self._set_state(PlaybackState.STOPPED)
         self.emit("error-occurred", str(err))

@@ -331,9 +331,10 @@ class StreamResolver:
                 ensure_secure_file(existing)
                 if explicit:
                     default_codec = existing.suffix.lstrip(".") or "opus"
-                    codec, bitrate = self._recent_download_meta.get(
-                        clean_id, (default_codec, 0)
-                    )
+                    with self._cache_lock:
+                        codec, bitrate = self._recent_download_meta.get(
+                            clean_id, (default_codec, 0)
+                        )
                     self._storage.save_downloaded_track(
                         track,
                         existing,
@@ -383,10 +384,11 @@ class StreamResolver:
 
                 codec = _coerce_codec(info_dict, default=ext)
                 bitrate = _coerce_bitrate(info_dict)
-                self._recent_download_meta[clean_id] = (codec, bitrate)
-                self._recent_download_meta.move_to_end(clean_id)
-                while len(self._recent_download_meta) > 256:
-                    self._recent_download_meta.popitem(last=False)
+                with self._cache_lock:
+                    self._recent_download_meta[clean_id] = (codec, bitrate)
+                    self._recent_download_meta.move_to_end(clean_id)
+                    while len(self._recent_download_meta) > 256:
+                        self._recent_download_meta.popitem(last=False)
                 self._storage.save_downloaded_track(
                     track,
                     final_path,

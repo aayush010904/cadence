@@ -536,3 +536,58 @@ def test_different_video_ids_download_in_parallel_and_invalid_id_rejected(
             resolver.download_track(_make_track("bad/id"))
     finally:
         storage.close()
+
+
+def test_concurrent_distinct_downloads_bounded_recent_meta(tmp_path: Path) -> None:
+    storage = Storage(tmp_path / "data", tmp_path / "cache")
+    try:
+        class FastYDL:
+            def __init__(self, opts: dict[str, Any]) -> None:
+                self.opts = opts
+
+            def extract_info(self, url: str, download: bool = False) -> dict[str, Any]:
+                assert download is True
+                target = Path(str(self.opts["outtmpl"]).replace("%(ext)s", "opus"))
+                target.write_bytes(b"ok")
+                return {
+                    "ext": "opus",
+                    "acodec": "opus",
+                    "abr": 160,
+                    "requested_downloads": [{"filepath": str(target)}],
+                }
+
+        resolver = StreamResolver(storage=storage, ydl_factory=FastYDL)
+        # Pre-seed close to the 256-entry eviction boundary, then race across threads.
+        total_tracks = 280
+        errors: list[Exception] = []
+
+        def worker(start_idx: int, end_idx: int) -> None:
+            try:
+                for idx in range(start_idx, end_idx):
+                    vid = f"bulk_vid_{idx}"
+                    track = _make_track(vid)
+                    resolver.download_track(track, explicit=False)
+                    # Also exercise the promotion read path under concurrency.
+                    resolver.download_track(track, explicit=True)
+            except Exception as exc:
+                errors.append(exc)
+
+        num_threads = 8
+        chunk = total_tracks // num_threads
+        threads = [
+            threading.Thread(
+                target=worker,
+                args=(i * chunk, (i + 1) * chunk if i < num_threads - 1 else total_tracks),
+            )
+            for i in range(num_threads)
+        ]
+        for th in threads:
+            th.start()
+        for th in threads:
+            th.join()
+
+        assert errors == []
+        assert len(resolver._recent_download_meta) == 256
+        assert len(storage.list_downloads(explicit_only=True)) == total_tracks
+    finally:
+        storage.close()

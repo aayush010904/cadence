@@ -76,6 +76,12 @@ class HomeView(Gtk.Box):
         if not self._loaded and not self._loading:
             self.refresh()
 
+    def invalidate(self) -> None:
+        """Mark feed stale so next visit fetches fresh authenticated/guest data."""
+        self._loaded = False
+        self._loading = False
+        self._generation += 1
+
     def refresh(self) -> None:
         self._generation += 1
         gen = self._generation

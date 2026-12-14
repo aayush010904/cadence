@@ -6,6 +6,7 @@ import importlib
 import os
 from pathlib import Path
 import stat
+from types import SimpleNamespace
 
 import gi
 import pytest
@@ -126,3 +127,48 @@ def test_window_and_dialogs_smoke_when_display_available(
         assert pl_dlg.get_title() == "New Playlist"
     finally:
         app.do_shutdown()
+
+
+def test_home_view_exposes_invalidate_and_resets_loaded_state() -> None:
+    from cadence.ui.views.home import HomeView
+
+    assert callable(getattr(HomeView, "invalidate", None))
+    fake_view = SimpleNamespace(_loaded=True, _loading=True, _generation=3)
+    HomeView.invalidate(fake_view)  # type: ignore[arg-type]
+    assert fake_view._loaded is False
+    assert fake_view._loading is False
+    assert fake_view._generation == 4
+
+
+def test_do_shutdown_shuts_down_worker_pool_before_closing_storage(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    build_data = Path(__file__).resolve().parent.parent / "build" / "data"
+    if build_data.is_dir():
+        monkeypatch.setenv("GSETTINGS_SCHEMA_DIR", str(build_data))
+        gresource = build_data / "cadence.gresource"
+        if gresource.is_file():
+            monkeypatch.setenv("CADENCE_GRESOURCE_PATH", str(gresource))
+
+    from gi.repository import Adw
+    from cadence.main import CadenceApplication
+
+    app = CadenceApplication()
+    events: list[str] = []
+
+    app._mpris = SimpleNamespace(shutdown=lambda: events.append("mpris.shutdown"))  # type: ignore[assignment]
+    app._player = SimpleNamespace(shutdown=lambda: events.append("player.shutdown"))  # type: ignore[assignment]
+    app._worker_pool = SimpleNamespace(  # type: ignore[assignment]
+        shutdown=lambda wait=True: events.append(f"worker_pool.shutdown(wait={wait})")
+    )
+    app._storage = SimpleNamespace(close=lambda: events.append("storage.close"))  # type: ignore[assignment]
+
+    monkeypatch.setattr(Adw.Application, "do_shutdown", lambda _self: events.append("adw.do_shutdown"))
+
+    app.do_shutdown()
+
+    assert "worker_pool.shutdown(wait=True)" in events
+    assert "storage.close" in events
+    assert events.index("player.shutdown") < events.index("worker_pool.shutdown(wait=True)")
+    assert events.index("worker_pool.shutdown(wait=True)") < events.index("storage.close")
+    assert events.index("storage.close") < events.index("adw.do_shutdown")

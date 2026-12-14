@@ -495,16 +495,16 @@ class CadenceApplication(Adw.Application):
             pass
 
         try:
-            if self._storage is not None:
-                self._storage.close()
-        except Exception as exc:
-            logger.debug("Storage close error: %s", exc)
-
-        try:
             if self._worker_pool is not None:
                 self._worker_pool.shutdown(wait=True)
         except Exception as exc:
             logger.debug("WorkerPool shutdown error: %s", exc)
+
+        try:
+            if self._storage is not None:
+                self._storage.close()
+        except Exception as exc:
+            logger.debug("Storage close error: %s", exc)
 
         Adw.Application.do_shutdown(self)
 

@@ -459,13 +459,11 @@ class MprisService:
             mode = _MPRIS_TO_REPEAT.get(str(unpacked))
             if mode is None:
                 return False
-            self._player.queue.repeat_mode = mode
-            self._player.emit("queue-changed")
+            self._player.set_repeat_mode(mode)
             return True
 
         if property_name == "Shuffle":
-            self._player.queue.set_shuffle(bool(unpacked))
-            self._player.emit("queue-changed")
+            self._player.set_shuffle(bool(unpacked))
             return True
 
         if property_name == "Volume":
