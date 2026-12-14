@@ -284,8 +284,11 @@ def test_play_track_resolves_and_applies_user_agent(tmp_path: Path) -> None:
         t1 = _make_track("abc-123")
         player.play_track(t1)
 
-        _wait_until(lambda: playbin.get_property("uri") is not None)
-        _wait_until(lambda: len(events) == 1)
+        _wait_until(
+            lambda: playbin.get_property("uri") is not None
+            and player.state == PlaybackState.PLAYING
+            and len(events) == 1
+        )
 
         assert playbin.get_property("uri") == "https://stream.example.com/abc-123.opus"
         assert playbin.current_state == Gst.State.PLAYING
@@ -346,7 +349,10 @@ def test_http_403_retry_reads_position_before_reset_and_caps_at_one(tmp_path: Pa
 
         t = _make_track("v403", duration=300)
         player.play_track(t)
-        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/expired.opus")
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/expired.opus"
+            and player.state == PlaybackState.PLAYING
+        )
 
         # Advance playback position to 42.5s before 403 occurs
         saved_ns = int(42.5 * Gst.SECOND)
@@ -363,6 +369,8 @@ def test_http_403_retry_reads_position_before_reset_and_caps_at_one(tmp_path: Pa
 
         _wait_until(
             lambda: playbin.get_property("uri") == "https://stream.example.com/refreshed.opus"
+            and player.state == PlaybackState.PLAYING
+            and any(ns == saved_ns for ns in playbin.seek_calls)
         )
         resolver.invalidate.assert_called_once_with("v403")
         assert resolver.resolve.call_count == 2
@@ -400,7 +408,10 @@ def test_gapless_prefetch_about_to_finish_and_stream_start(tmp_path: Path) -> No
         player.play_queue([t1, t2, t3], start_index=0)
 
         # Wait until t1 is playing AND t2 has been pre-fetched
-        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/t1.opus")
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/t1.opus"
+            and player.state == PlaybackState.PLAYING
+        )
         _wait_until(lambda: player._prefetched_stream is not None)
         assert player._prefetched_stream.video_id == "t2"
 
@@ -442,7 +453,7 @@ def test_autoplay_extends_queue_with_watch_playlist(tmp_path: Path) -> None:
         player.connect("queue-changed", _on_q)
         player.play_track(seed)
 
-        _wait_until(lambda: len(player.queue.tracks) == 3)
+        _wait_until(lambda: len(player.queue.tracks) == 3 and queue_changed_count >= 2)
         ytm.get_watch_playlist.assert_called_once_with("seed_1")
         assert [t.video_id for t in player.queue.tracks] == ["seed_1", "rec_1", "rec_2"]
         assert queue_changed_count >= 2
@@ -618,7 +629,12 @@ def test_mpris_service_method_dispatch_and_properties(tmp_path: Path) -> None:
 
         # Next advances to t2
         mpris.handle_method_call(MPRIS_PLAYER_IFACE, "Next")
-        _wait_until(lambda: player.current_track.video_id == "mpris-2")
+        _wait_until(
+            lambda: player.current_track is not None
+            and player.current_track.video_id == "mpris-2"
+            and playbin.get_property("uri") == "https://stream.example.com/mpris-2.opus"
+            and player.state == PlaybackState.PLAYING
+        )
 
         # LoopStatus / Shuffle / Volume property updates
         assert mpris.set_property(MPRIS_PLAYER_IFACE, "LoopStatus", GLib.Variant("s", "Playlist"))
@@ -658,7 +674,10 @@ def test_non_gapless_eos_fallback_and_live_settings_and_shutdown(tmp_path: Path)
         player.connect("auth-expired", lambda _p: auth_expired_events.append(True))
 
         player.play_queue([t1, t2], start_index=0)
-        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/e1.opus")
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/e1.opus"
+            and player.state == PlaybackState.PLAYING
+        )
         _wait_until(lambda: len(auth_expired_events) == 1)
 
         # With gapless-playback=False, about-to-finish does not switch URI
@@ -667,17 +686,26 @@ def test_non_gapless_eos_fallback_and_live_settings_and_shutdown(tmp_path: Path)
 
         # EOS advances to t2
         playbin.bus.emit_message(FakeMessage(Gst.MessageType.EOS))
-        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/e2.opus")
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/e2.opus"
+            and player.state == PlaybackState.PLAYING
+        )
         assert player.current_track.video_id == "e2"
 
         # Previous moves back to t1
         player.previous()
-        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/e1.opus")
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/e1.opus"
+            and player.state == PlaybackState.PLAYING
+        )
         assert player.current_track.video_id == "e1"
 
         # EOS on last track stops playback
         player.next()
-        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/e2.opus")
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/e2.opus"
+            and player.state == PlaybackState.PLAYING
+        )
         playbin.bus.emit_message(FakeMessage(Gst.MessageType.EOS))
         assert player.state == PlaybackState.STOPPED
 
@@ -796,21 +824,30 @@ def test_stop_and_error_clear_current_stream_so_play_recovers(tmp_path: Path) ->
 
         t = _make_track("rec_vid", duration=200)
         player.play_track(t)
-        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/v1.opus")
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/v1.opus"
+            and player.state == PlaybackState.PLAYING
+        )
 
         # stop() clears _current_stream so play() re-resolves instead of reusing v1
         player.stop()
         with player._lock:
             assert player._current_stream is None
         player.play()
-        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/v2.opus")
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/v2.opus"
+            and player.state == PlaybackState.PLAYING
+        )
         assert resolver.resolve.call_count == 2
 
         # Exhaust 403 retry budget (v2 -> 403 -> retry v3 -> 403 -> error-occurred)
         playbin.bus.emit_message(
             FakeMessage(Gst.MessageType.ERROR, error=("HTTP 403 Forbidden", "status 403"))
         )
-        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/v3.opus")
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/v3.opus"
+            and player.state == PlaybackState.PLAYING
+        )
         playbin.bus.emit_message(
             FakeMessage(Gst.MessageType.ERROR, error=("HTTP 403 Forbidden", "status 403"))
         )
@@ -822,11 +859,17 @@ def test_stop_and_error_clear_current_stream_so_play_recovers(tmp_path: Path) ->
 
         # play() after terminal error resolves fresh URI (v4) and restores 1-retry budget
         player.play()
-        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/v4.opus")
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/v4.opus"
+            and player.state == PlaybackState.PLAYING
+        )
         playbin.bus.emit_message(
             FakeMessage(Gst.MessageType.ERROR, error=("HTTP 403 Forbidden", "status 403"))
         )
-        _wait_until(lambda: playbin.get_property("uri") == "https://stream.example.com/v5.opus")
+        _wait_until(
+            lambda: playbin.get_property("uri") == "https://stream.example.com/v5.opus"
+            and player.state == PlaybackState.PLAYING
+        )
         assert resolver.resolve.call_count == 5
         assert len(errors) == 1
     finally:
