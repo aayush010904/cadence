@@ -12,6 +12,7 @@ import gi
 gi.require_version("Gst", "1.0")
 from gi.repository import GLib, GObject, Gst  # type: ignore[import-not-found]
 
+from cadence.core.logging_utils import redact_secrets
 from cadence.core.models import AudioQuality, RepeatMode, Track
 from cadence.core.queue import QueueManager
 from cadence.core.scrobbler import ListenBrainzScrobbler
@@ -609,6 +610,11 @@ class AudioPlayer(GObject.Object):
             with self._lock:
                 if self._shutdown or gen != self._playback_generation:
                     return
+            logger.warning(
+                "Stream resolution failed for %s: %s",
+                track.video_id,
+                redact_secrets(str(exc)),
+            )
             self._set_state(PlaybackState.STOPPED)
             self.emit("error-occurred", str(exc))
 
@@ -995,5 +1001,11 @@ class AudioPlayer(GObject.Object):
             self._pending_seek_sec = None
             self._retry_attempted = False
 
+        logger.warning(
+            "GStreamer playback error for %s: %s (%s)",
+            track.video_id if track is not None else "unknown",
+            redact_secrets(str(err)),
+            redact_secrets(str(debug or "")),
+        )
         self._set_state(PlaybackState.STOPPED)
         self.emit("error-occurred", str(err))

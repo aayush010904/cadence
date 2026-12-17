@@ -86,7 +86,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         page.set_icon_name("applications-graphics-symbolic")
 
         group = Adw.PreferencesGroup()
-        group.set_title("Theme & Visual Polish")
+        group.set_title("Theme &amp; Visual Polish")
 
         theme_row = Adw.ComboRow()
         theme_row.set_title("Theme Mode")
@@ -150,7 +150,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         page.set_icon_name("media-playback-start-symbolic")
 
         group = Adw.PreferencesGroup()
-        group.set_title("Audio & Background Behavior")
+        group.set_title("Audio &amp; Background Behavior")
 
         quality_row = Adw.ComboRow()
         quality_row.set_title("Audio Quality")
@@ -197,7 +197,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         page.set_icon_name("drive-harddisk-symbolic")
 
         group = Adw.PreferencesGroup()
-        group.set_title("Auto-Cache & Offline Storage")
+        group.set_title("Auto-Cache &amp; Offline Storage")
 
         auto_cache_row = Adw.SwitchRow()
         auto_cache_row.set_title("Auto-Cache Streamed Tracks")
@@ -297,7 +297,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         page.set_icon_name("security-high-symbolic")
 
         privacy_group = Adw.PreferencesGroup()
-        privacy_group.set_title("External Services & Privacy")
+        privacy_group.set_title("External Services &amp; Privacy")
         privacy_group.set_description(
             "Cadence contains zero telemetry, analytics, or update pings. "
             "Each toggle below explains what metadata leaves your computer when enabled."

@@ -23,6 +23,8 @@ from cadence.core.auth import (
     KEY_YTM_AUTH,
     AuthCredentials,
     CredentialStore,
+    FileCredentialStore,
+    KeyringCredentialStore,
     cleanup_ephemeral_cookies,
     get_credential_store,
 )
@@ -129,6 +131,7 @@ class CadenceApplication(Adw.Application):
         self._worker_pool: WorkerPool | None = None
         self._artwork_pool: WorkerPool | None = None
         self._storage: Storage | None = None
+        self._config_dir: Path | None = None
         self._credential_store: CredentialStore | None = None
         self._creds: AuthCredentials | None = None
         self._ytm_client: YTMClient | None = None
@@ -157,6 +160,7 @@ class CadenceApplication(Adw.Application):
         data_dir = _xdg_dir("XDG_DATA_HOME", Path(".local/share"))
         cache_dir = _xdg_dir("XDG_CACHE_HOME", Path(".cache"))
         config_dir = _xdg_dir("XDG_CONFIG_HOME", Path(".config"))
+        self._config_dir = config_dir
 
         self._worker_pool = WorkerPool(max_workers=8)
         self._artwork_pool = WorkerPool(max_workers=4)
@@ -168,6 +172,11 @@ class CadenceApplication(Adw.Application):
             raw_auth = self._credential_store.get(KEY_YTM_AUTH)
         except Exception as exc:
             logger.warning("Failed to read stored YTM credentials: %s", exc)
+        if not raw_auth and isinstance(self._credential_store, KeyringCredentialStore):
+            try:
+                raw_auth = FileCredentialStore(config_dir).get(KEY_YTM_AUTH)
+            except Exception as exc:
+                logger.warning("Failed to read fallback YTM credentials: %s", exc)
 
         if raw_auth:
             try:
@@ -382,21 +391,53 @@ class CadenceApplication(Adw.Application):
             self._onboarded_this_session = True
             self._window.show_onboarding()
 
+    def _persist_credential(self, key: str, value: str | None) -> None:
+        store = self._credential_store
+        if store is not None:
+            try:
+                if value is None:
+                    store.delete(key)
+                else:
+                    store.set(key, value)
+                if value is None and isinstance(store, KeyringCredentialStore) and self._config_dir is not None:
+                    FileCredentialStore(self._config_dir).delete(key)
+                return
+            except Exception as exc:
+                logger.warning("Primary credential store write failed (%s); using file fallback", exc)
+        if self._config_dir is not None:
+            fallback = FileCredentialStore(self._config_dir)
+            if value is None:
+                fallback.delete(key)
+            else:
+                fallback.set(key, value)
+
     def _on_authenticated(self, creds: AuthCredentials) -> None:
         self._creds = creds
         if self._ytm_client is not None:
             self._ytm_client.update_credentials(creds)
-        if self._credential_store is not None and self._worker_pool is not None:
-            store = self._credential_store
-            self._worker_pool.submit(store.set, KEY_YTM_AUTH, creds.to_json())
+        if self._stream_resolver is not None:
+            self._stream_resolver.clear_cache()
+        if self._worker_pool is not None:
+            self._worker_pool.submit(
+                self._persist_credential,
+                KEY_YTM_AUTH,
+                creds.to_json(),
+                on_error=lambda exc: logger.warning("Failed to persist YTM credentials: %s", exc),
+            )
 
     def _on_sign_out(self) -> None:
         self._creds = None
         if self._ytm_client is not None:
             self._ytm_client.update_credentials(None)
-        if self._credential_store is not None and self._worker_pool is not None:
-            store = self._credential_store
-            self._worker_pool.submit(store.delete, KEY_YTM_AUTH)
+        if self._stream_resolver is not None:
+            self._stream_resolver.clear_cache()
+        if self._worker_pool is not None:
+            self._worker_pool.submit(
+                self._persist_credential,
+                KEY_YTM_AUTH,
+                None,
+                on_error=lambda exc: logger.warning("Failed to clear YTM credentials: %s", exc),
+            )
         if self._window is not None:
             self._window.refresh_after_auth_change()
 

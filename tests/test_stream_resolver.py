@@ -591,3 +591,185 @@ def test_concurrent_distinct_downloads_bounded_recent_meta(tmp_path: Path) -> No
         assert len(storage.list_downloads(explicit_only=True)) == total_tracks
     finally:
         storage.close()
+
+
+def test_signed_in_extract_falls_back_to_public_and_enters_cooldown(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime_dir = tmp_path / "runtime"
+    runtime_dir.mkdir(mode=0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime_dir))
+
+    storage = Storage(tmp_path / "data", tmp_path / "cache")
+    try:
+        creds = parse_raw_headers("Cookie: SAPISID=secret_sapisid; SID=secret_sid")
+        calls: list[bool] = []
+        observed_cookie_paths: list[Path] = []
+
+        class DownloadError(Exception):
+            pass
+
+        class FallbackYDL:
+            def __init__(self, opts: dict[str, Any]) -> None:
+                self.opts = opts
+
+            def extract_info(self, url: str, download: bool = False) -> dict[str, Any]:
+                has_cookie = "cookiefile" in self.opts
+                calls.append(has_cookie)
+                if has_cookie:
+                    cp = Path(self.opts["cookiefile"])
+                    observed_cookie_paths.append(cp)
+                    assert cp.is_file()
+                    raise DownloadError(
+                        "ERROR: [youtube] Requested format is not available. Use --list-formats"
+                    )
+                return {
+                    "url": "https://public.example/audio.webm",
+                    "acodec": "opus",
+                    "abr": 128,
+                }
+
+        resolver = StreamResolver(
+            storage=storage,
+            creds_provider=lambda: creds,
+            ydl_factory=FallbackYDL,
+        )
+
+        # First track: tries cookies -> DownloadError -> falls back to public -> enters cooldown
+        first = resolver.resolve("vid_auth_1")
+        assert first.uri == "https://public.example/audio.webm"
+        assert calls == [True, False]
+        assert len(observed_cookie_paths) == 1
+        assert not observed_cookie_paths[0].exists()
+
+        # Second track during cooldown: skips cookies immediately
+        second = resolver.resolve("vid_auth_2")
+        assert second.uri == "https://public.example/audio.webm"
+        assert calls == [True, False, False]
+    finally:
+        storage.close()
+
+
+def test_cooldown_retries_with_cookies_when_public_fails(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime_dir = tmp_path / "runtime"
+    runtime_dir.mkdir(mode=0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime_dir))
+
+    storage = Storage(tmp_path / "data", tmp_path / "cache")
+    try:
+        creds = parse_raw_headers("Cookie: SAPISID=secret_sapisid; SID=secret_sid")
+        calls: list[bool] = []
+
+        class DownloadError(Exception):
+            pass
+
+        class AgeRestrictedYDL:
+            def __init__(self, opts: dict[str, Any]) -> None:
+                self.opts = opts
+
+            def extract_info(self, url: str, download: bool = False) -> dict[str, Any]:
+                has_cookie = "cookiefile" in self.opts
+                calls.append(has_cookie)
+                if not has_cookie:
+                    raise DownloadError("Sign in to confirm your age")
+                return {
+                    "url": "https://authed.example/audio.webm",
+                    "acodec": "opus",
+                    "abr": 160,
+                }
+
+        resolver = StreamResolver(
+            storage=storage,
+            creds_provider=lambda: creds,
+            ydl_factory=AgeRestrictedYDL,
+        )
+        resolver._auth_extract_cooldown_until = time.monotonic() + 300.0
+        resolver._last_creds_key = creds.cookie_header
+
+        resolved = resolver.resolve("vid_age")
+        assert resolved.uri == "https://authed.example/audio.webm"
+        assert calls == [False, True]
+        assert resolver._auth_extract_cooldown_until == 0.0
+    finally:
+        storage.close()
+
+
+def test_invalidate_switches_next_resolve_to_fallback_format(tmp_path: Path) -> None:
+    from cadence.core.stream_resolver import FALLBACK_FORMAT_MAP
+
+    storage = Storage(tmp_path / "data", tmp_path / "cache")
+    try:
+        seen_formats: list[str] = []
+
+        class FormatInspectingYDL:
+            def __init__(self, opts: dict[str, Any]) -> None:
+                self.opts = opts
+                seen_formats.append(str(opts["format"]))
+
+            def extract_info(self, url: str, download: bool = False) -> dict[str, Any]:
+                return {
+                    "url": f"https://stream.example/{len(seen_formats)}",
+                    "acodec": "opus",
+                    "abr": 128,
+                }
+
+        resolver = StreamResolver(storage=storage, ydl_factory=FormatInspectingYDL)
+        resolver.resolve("vid_403", quality=AudioQuality.BEST)
+        assert seen_formats[0] == QUALITY_FORMAT_MAP[AudioQuality.BEST]
+
+        resolver.invalidate("vid_403")
+        resolver.resolve("vid_403", quality=AudioQuality.BEST, force_refresh=True)
+        assert seen_formats[1] == FALLBACK_FORMAT_MAP[AudioQuality.BEST]
+    finally:
+        storage.close()
+
+
+def test_signed_in_download_falls_back_to_public(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    runtime_dir = tmp_path / "runtime"
+    runtime_dir.mkdir(mode=0o700)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(runtime_dir))
+
+    storage = Storage(tmp_path / "data", tmp_path / "cache")
+    try:
+        creds = parse_raw_headers("Cookie: SAPISID=secret_sapisid; SID=secret_sid")
+        calls: list[bool] = []
+
+        class DownloadError(Exception):
+            pass
+
+        class FallbackDownloadYDL:
+            def __init__(self, opts: dict[str, Any]) -> None:
+                self.opts = opts
+
+            def extract_info(self, url: str, download: bool = False) -> dict[str, Any]:
+                assert download is True
+                has_cookie = "cookiefile" in self.opts
+                calls.append(has_cookie)
+                if has_cookie:
+                    raise DownloadError("Requested format is not available")
+                target = Path(str(self.opts["outtmpl"]).replace("%(ext)s", "opus"))
+                target.write_bytes(b"audio-bytes")
+                return {
+                    "ext": "opus",
+                    "acodec": "opus",
+                    "abr": 128,
+                    "requested_downloads": [{"filepath": str(target)}],
+                }
+
+        resolver = StreamResolver(
+            storage=storage,
+            creds_provider=lambda: creds,
+            ydl_factory=FallbackDownloadYDL,
+        )
+        out = resolver.download_track(_make_track("vid_dl_fb"), explicit=True)
+        assert out.is_file()
+        assert calls == [True, False]
+    finally:
+        storage.close()
