@@ -19,6 +19,7 @@ from cadence.core.stream_resolver import StreamResolver
 from cadence.core.workers import WorkerPool
 from cadence.core.ytm_client import AuthExpiredError, NetworkOfflineError, YTMClient
 from cadence.ui.artwork import ArtworkCache
+from cadence.ui.errors import friendly_error_message
 from cadence.ui.views.detail import make_media_card, make_track_row
 
 logger = logging.getLogger("cadence.ui.search")
@@ -102,12 +103,11 @@ class SearchView(Gtk.Box):
         self._search_entry.connect("activate", lambda _e: self._execute_search(force=True))
         entry_row.append(self._search_entry)
 
-        search_btn = Gtk.Button(label="Search")
-        search_btn.add_css_class("suggested-action")
-        search_btn.add_css_class("pill")
-        search_btn.set_valign(Gtk.Align.CENTER)
-        search_btn.connect("clicked", lambda _b: self._execute_search(force=True))
-        entry_row.append(search_btn)
+        self._loading_spinner = Adw.Spinner() if hasattr(Adw, "Spinner") else Gtk.Spinner()
+        self._loading_spinner.set_size_request(20, 20)
+        self._loading_spinner.set_valign(Gtk.Align.CENTER)
+        self._loading_spinner.set_visible(False)
+        entry_row.append(self._loading_spinner)
         top_inner.append(entry_row)
 
         chips_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
@@ -126,8 +126,15 @@ class SearchView(Gtk.Box):
         top_box.append(clamp_top)
         self.append(top_box)
 
+        self._results_stack = Gtk.Stack()
+        self._results_stack.set_vhomogeneous(False)
+        self._results_stack.set_hhomogeneous(False)
+        self._results_stack.set_vexpand(True)
+
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_propagate_natural_height(False)
+        scroll.set_propagate_natural_width(False)
         scroll.set_vexpand(True)
 
         clamp = Adw.Clamp()
@@ -140,25 +147,33 @@ class SearchView(Gtk.Box):
         self._results_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         clamp.set_child(self._results_box)
         scroll.set_child(clamp)
-        self.append(scroll)
+        self._results_stack.add_named(scroll, "content")
+
+        self._status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self._status_box.set_vexpand(True)
+        self._results_stack.add_named(self._status_box, "status")
+
+        self.append(self._results_stack)
 
     def focus_entry(self) -> None:
         GLib.idle_add(self._search_entry.grab_focus)
 
     def _clear_results(self) -> None:
-        while True:
-            child = self._results_box.get_first_child()
-            if child is None:
-                break
-            self._results_box.remove(child)
+        for box in (self._results_box, self._status_box):
+            while True:
+                child = box.get_first_child()
+                if child is None:
+                    break
+                box.remove(child)
 
     def _show_initial_prompt(self) -> None:
         self._clear_results()
+        self._results_stack.set_visible_child_name("status")
         status = Adw.StatusPage()
         status.set_icon_name("system-search-symbolic")
         status.set_title("Search YouTube Music")
         status.set_description("Find songs, albums, artists, and playlists.")
-        self._results_box.append(status)
+        self._status_box.append(status)
 
     def _on_chip_toggled(self, toggled_btn: Gtk.ToggleButton, filter_val: str | None) -> None:
         if self._syncing_chips:
@@ -183,6 +198,7 @@ class SearchView(Gtk.Box):
             self._generation += 1
             self._last_executed_key = None
             self._worker_pool.cancel_key_generation("search-query")
+            self._set_loading_indicator(False)
             self._show_initial_prompt()
             return
 
@@ -218,22 +234,18 @@ class SearchView(Gtk.Box):
         self._worker_pool.cancel_key_generation("search-query")
         logger.debug("Executing search query=%r filter=%r gen=%d", query, filter_type, gen)
 
-        self._clear_results()
-        spinner = Gtk.Spinner()
-        spinner.set_spinning(True)
-        spinner.set_size_request(32, 32)
-        spinner.set_halign(Gtk.Align.CENTER)
-        spinner.set_margin_top(36)
-        self._results_box.append(spinner)
+        self._set_loading_indicator(True)
 
         def _done(results: SearchResults) -> None:
             if gen != self._generation:
                 return
+            self._set_loading_indicator(False)
             self._render_results(query, results)
 
         def _err(exc: Exception) -> None:
             if gen != self._generation:
                 return
+            self._set_loading_indicator(False)
             logger.warning("Search failed for %r: %s", query, exc)
             self._render_error(exc)
 
@@ -246,15 +258,24 @@ class SearchView(Gtk.Box):
             cancel_key="search-query",
         )
 
+    def _set_loading_indicator(self, spinning: bool) -> None:
+        if hasattr(self._loading_spinner, "set_spinning"):
+            self._loading_spinner.set_spinning(spinning)
+        self._loading_spinner.set_visible(spinning)
+
     def _render_results(self, query: str, results: SearchResults) -> None:
         self._clear_results()
         if not (results.songs or results.albums or results.artists or results.playlists):
+            self._results_stack.set_visible_child_name("status")
             empty = Adw.StatusPage()
             empty.set_icon_name("system-search-symbolic")
-            empty.set_title("No Results")
-            empty.set_description(f"Nothing matched '{query}'.")
-            self._results_box.append(empty)
+            empty.set_title("No Results Found")
+            empty.set_description(
+                f"Nothing matched '{query}'. Check the spelling or try a different filter."
+            )
+            self._status_box.append(empty)
             return
+        self._results_stack.set_visible_child_name("content")
 
         if results.songs:
             lbl = Gtk.Label(label="Songs")
@@ -351,6 +372,7 @@ class SearchView(Gtk.Box):
 
     def _render_error(self, exc: Exception) -> None:
         self._clear_results()
+        self._results_stack.set_visible_child_name("status")
         status = Adw.StatusPage()
         if isinstance(exc, NetworkOfflineError):
             self._on_network_offline()
@@ -371,5 +393,11 @@ class SearchView(Gtk.Box):
         else:
             status.set_icon_name("dialog-error-symbolic")
             status.set_title("Search Failed")
-            status.set_description(str(exc))
-        self._results_box.append(status)
+            status.set_description(friendly_error_message(exc, context="search"))
+            retry_btn = Gtk.Button(label="Retry")
+            retry_btn.add_css_class("pill")
+            retry_btn.add_css_class("suggested-action")
+            retry_btn.set_halign(Gtk.Align.CENTER)
+            retry_btn.connect("clicked", lambda _b: self._execute_search(force=True))
+            status.set_child(retry_btn)
+        self._status_box.append(status)

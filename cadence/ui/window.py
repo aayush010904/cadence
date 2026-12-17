@@ -11,8 +11,9 @@ import gi
 gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gio", "2.0")
+gi.require_version("GObject", "2.0")
 gi.require_version("Gtk", "4.0")
-from gi.repository import Adw, Gdk, Gio, Gtk
+from gi.repository import Adw, Gdk, Gio, GObject, Gtk
 
 from cadence.audio.player import AudioPlayer
 from cadence.core.auth import AuthCredentials
@@ -23,9 +24,12 @@ from cadence.core.stream_resolver import StreamResolver
 from cadence.core.workers import WorkerPool
 from cadence.core.ytm_client import YTMClient
 from cadence.ui.artwork import ArtworkCache
+from cadence.ui.dialogs.app_dialogs import show_about_dialog, show_shortcuts_dialog
 from cadence.ui.dialogs.onboarding import OnboardingDialog
+from cadence.ui.errors import friendly_error_message
 from cadence.ui.now_playing import NowPlayingView
 from cadence.ui.player_bar import PlayerBar
+from cadence.ui.profile_button import ProfileMenuButton
 from cadence.ui.queue_lyrics_pane import QueueLyricsPane
 from cadence.ui.theme import ThemeManager, ThemePalette, extract_palette_from_file
 from cadence.ui.views.detail import DetailView
@@ -70,6 +74,7 @@ class CadenceWindow(Adw.ApplicationWindow):
         worker_pool: WorkerPool,
         settings: Gio.Settings | None,
         on_authenticated: Callable[[AuthCredentials], None],
+        on_sign_out: Callable[[], None] | None = None,
     ) -> None:
         super().__init__(application=application)
         self.set_title("Cadence")
@@ -86,9 +91,11 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._worker_pool = worker_pool
         self._settings = settings
         self._on_authenticated = on_authenticated
+        self._on_sign_out_cb = on_sign_out
 
         self._active_section: str = "home"
         self._nav_history: list[tuple[str, Any]] = []
+        self._nav_index: int = -1
         self._nav_rows: dict[str, Gtk.ListBoxRow] = {}
         self._views: dict[str, Any] = {}
         self._syncing_nav = False
@@ -112,69 +119,89 @@ class CadenceWindow(Adw.ApplicationWindow):
         # --- Page 1: Main Browse Layout ---
         outer_toolbar = Adw.ToolbarView()
 
-        # Unified Top HeaderBar with explicit Minimize, Maximize, Close buttons + Back & Sidebar toggles
+        # Unified Top HeaderBar respecting GNOME desktop window controls
         top_header = Adw.HeaderBar()
         top_header.add_css_class("cadence-frosted-header")
         top_header.set_show_end_title_buttons(True)
-        top_header.set_decoration_layout(":minimize,maximize,close")
 
         self._sidebar_toggle_btn = Gtk.ToggleButton()
         self._sidebar_toggle_btn.set_icon_name("sidebar-show-symbolic")
-        self._sidebar_toggle_btn.set_tooltip_text("Toggle Navigation Sidebar")
+        self._sidebar_toggle_btn.set_tooltip_text("Toggle Sidebar (F9)")
         self._sidebar_toggle_btn.set_active(True)
-        self._sidebar_toggle_btn.connect("toggled", self._on_sidebar_toggled)
         top_header.pack_start(self._sidebar_toggle_btn)
+
+        nav_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        nav_box.add_css_class("linked")
 
         self._back_btn = Gtk.Button.new_from_icon_name("go-previous-symbolic")
         self._back_btn.set_tooltip_text("Back (Alt+Left)")
         self._back_btn.set_sensitive(False)
         self._back_btn.connect("clicked", lambda _b: self.navigate_back())
-        top_header.pack_start(self._back_btn)
+        nav_box.append(self._back_btn)
+
+        self._forward_btn = Gtk.Button.new_from_icon_name("go-next-symbolic")
+        self._forward_btn.set_tooltip_text("Forward (Alt+Right)")
+        self._forward_btn.set_sensitive(False)
+        self._forward_btn.connect("clicked", lambda _b: self.navigate_forward())
+        nav_box.append(self._forward_btn)
+
+        top_header.pack_start(nav_box)
 
         self._content_title = Adw.WindowTitle.new("Cadence", "Home")
         top_header.set_title_widget(self._content_title)
 
-        menu_model = Gio.Menu()
-        menu_model.append("Sign in / Connect Account…", "win.connect-account")
-        menu_model.append("Preferences", "app.preferences")
-        menu_model.append("Quit", "app.quit")
-
-        menu_btn = Gtk.MenuButton()
-        menu_btn.set_icon_name("open-menu-symbolic")
-        menu_btn.set_menu_model(menu_model)
-        menu_btn.set_tooltip_text("Main Menu")
-        top_header.pack_end(menu_btn)
+        self._profile_btn = ProfileMenuButton(
+            ytm_client=self._ytm_client,
+            artwork_cache=self._artwork_cache,
+            worker_pool=self._worker_pool,
+            on_navigate=lambda key: self._select_section(key, record_history=True),
+            on_open_signin=self.show_onboarding,
+            on_open_preferences=lambda: self.activate_action("app.preferences", None)
+            if self.get_application() is None
+            else self.get_application().activate_action("preferences", None),
+            on_open_shortcuts=lambda: show_shortcuts_dialog(self),
+            on_open_about=lambda: show_about_dialog(self),
+            on_sign_out=self._handle_sign_out_requested,
+        )
+        top_header.pack_end(self._profile_btn)
 
         search_shortcut_btn = Gtk.Button.new_from_icon_name("system-search-symbolic")
-        search_shortcut_btn.set_tooltip_text("Search")
+        search_shortcut_btn.set_tooltip_text("Search (Ctrl+K)")
         search_shortcut_btn.connect("clicked", lambda _b: self._select_section("search"))
         top_header.pack_end(search_shortcut_btn)
 
         outer_toolbar.add_top_bar(top_header)
 
-        # Compact Bottom PlayerBar (click cover art / expand chevron for Now Playing)
+        # Compact Bottom PlayerBar
         self._player_bar = PlayerBar(
             player=self._player,
             artwork_cache=self._artwork_cache,
             settings=self._settings,
+            ytm_client=self._ytm_client,
+            worker_pool=self._worker_pool,
             on_toggle_pane=self._on_player_bar_toggle_pane,
+            on_open_lyrics=self._on_player_bar_open_lyrics,
+            on_open_queue=self._on_player_bar_open_queue,
             on_expand_now_playing=self.expand_now_playing,
+            on_toast=self.show_toast,
         )
         outer_toolbar.add_bottom_bar(self._player_bar)
 
-        # --- Resizable Paned Layout: [Left Sidebar] | [Main Content] | [Right Queue/Lyrics] ---
-        self._left_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        self._left_paned.set_wide_handle(True)
-        self._left_paned.set_resize_start_child(False)
-        self._left_paned.set_shrink_start_child(False)
-        self._left_paned.set_resize_end_child(True)
-        self._left_paned.set_shrink_end_child(True)
-        self._left_paned.set_position(200)
+        # --- Responsive Split Layout: [Sidebar (Adw.OverlaySplitView)] | [Main Content | Queue/Lyrics] ---
+        self._split_view = Adw.OverlaySplitView()
+        self._split_view.set_min_sidebar_width(180)
+        self._split_view.set_max_sidebar_width(240)
+        self._split_view.set_sidebar_width_fraction(0.22)
+        self._sidebar_toggle_btn.bind_property(
+            "active",
+            self._split_view,
+            "show-sidebar",
+            GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE,
+        )
 
         # Left Navigation Sidebar
         self._sidebar_scroll = Gtk.ScrolledWindow()
         self._sidebar_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self._sidebar_scroll.set_size_request(150, -1)
         self._sidebar_scroll.add_css_class("cadence-sidebar")
 
         self._nav_list = Gtk.ListBox()
@@ -190,7 +217,7 @@ class CadenceWindow(Adw.ApplicationWindow):
         lib_header.set_activatable(False)
         lib_lbl = Gtk.Label(label="Library")
         lib_lbl.set_xalign(0.0)
-        lib_lbl.add_css_class("dim-label")
+        lib_lbl.add_css_class("dimmed")
         lib_lbl.add_css_class("caption-heading")
         lib_lbl.set_margin_top(14)
         lib_lbl.set_margin_bottom(4)
@@ -202,7 +229,7 @@ class CadenceWindow(Adw.ApplicationWindow):
             self._nav_list.append(self._make_nav_row(key, label, icon))
 
         self._sidebar_scroll.set_child(self._nav_list)
-        self._left_paned.set_start_child(self._sidebar_scroll)
+        self._split_view.set_sidebar(self._sidebar_scroll)
 
         # Inner Resizable Paned: [Main Content] | [Right Queue & Lyrics Pane]
         self._right_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
@@ -248,13 +275,14 @@ class CadenceWindow(Adw.ApplicationWindow):
             artwork_cache=self._artwork_cache,
             worker_pool=self._worker_pool,
             settings=self._settings,
+            on_toast=self.show_toast,
         )
         self._queue_lyrics_pane.add_css_class("cadence-side-pane")
         self._queue_lyrics_pane.set_size_request(220, -1)
         self._right_paned.set_end_child(self._queue_lyrics_pane)
 
-        self._left_paned.set_end_child(self._right_paned)
-        outer_toolbar.set_content(self._left_paned)
+        self._split_view.set_content(self._right_paned)
+        outer_toolbar.set_content(self._split_view)
 
         self._root_stack.add_named(outer_toolbar, "main")
 
@@ -266,6 +294,7 @@ class CadenceWindow(Adw.ApplicationWindow):
             worker_pool=self._worker_pool,
             settings=self._settings,
             on_collapse=self.collapse_now_playing,
+            on_toggle_fullscreen=self.toggle_fullscreen,
             ytm_client=self._ytm_client,
             storage=self._storage,
             stream_resolver=self._stream_resolver,
@@ -286,6 +315,11 @@ class CadenceWindow(Adw.ApplicationWindow):
         key_ctrl.connect("key-pressed", self._on_key_pressed)
         self.add_controller(key_ctrl)
 
+        self.connect(
+            "notify::fullscreened",
+            lambda _w, _p: self._now_playing_view.set_fullscreen_state(self.is_fullscreen()),
+        )
+
         # Adaptive Breakpoint (< 760sp hides sidebars cleanly; user can re-open via toggles)
         bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 760sp"))
         bp.connect("apply", self._on_compact_apply)
@@ -299,11 +333,24 @@ class CadenceWindow(Adw.ApplicationWindow):
         _keycode: int,
         state: Gdk.ModifierType,
     ) -> bool:
-        if keyval == Gdk.KEY_Escape and self._root_stack.get_visible_child_name() == "now-playing":
-            self.collapse_now_playing()
+        if keyval == Gdk.KEY_F11:
+            self.toggle_fullscreen()
             return True
+        if keyval == Gdk.KEY_Escape:
+            if self.is_fullscreen():
+                self.unfullscreen()
+                return True
+            if self._root_stack.get_visible_child_name() == "now-playing":
+                self.collapse_now_playing()
+                return True
         if keyval == Gdk.KEY_Left and (state & Gdk.ModifierType.ALT_MASK):
             self.navigate_back()
+            return True
+        if keyval == Gdk.KEY_Right and (state & Gdk.ModifierType.ALT_MASK):
+            self.navigate_forward()
+            return True
+        if keyval == Gdk.KEY_F9:
+            self._split_view.set_show_sidebar(not self._split_view.get_show_sidebar())
             return True
         if (state & Gdk.ModifierType.CONTROL_MASK) and keyval in (
             Gdk.KEY_k,
@@ -313,7 +360,27 @@ class CadenceWindow(Adw.ApplicationWindow):
         ):
             self._select_section("search", record_history=True)
             return True
+        if (state & Gdk.ModifierType.CONTROL_MASK) and keyval in (Gdk.KEY_n, Gdk.KEY_N):
+            if self._root_stack.get_visible_child_name() == "now-playing":
+                self.collapse_now_playing()
+            else:
+                self.expand_now_playing()
+            return True
+        if keyval == Gdk.KEY_space and not (
+            state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK)
+        ):
+            focus = self.get_focus()
+            if not isinstance(focus, (Gtk.Editable, Gtk.TextView, Gtk.SearchEntry, Gtk.Text)):
+                self._player.toggle_play_pause()
+                return True
         return False
+
+    def toggle_fullscreen(self) -> None:
+        """Toggle window fullscreen mode."""
+        if self.is_fullscreen():
+            self.unfullscreen()
+        else:
+            self.fullscreen()
 
     def expand_now_playing(self) -> None:
         """Expand the full-window Apple Music / BitChord-style Now Playing view."""
@@ -411,45 +478,54 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._player.connect("track-changed", self._on_player_track_changed)
         self._player.connect("auth-expired", lambda _p: self.notify_auth_expired())
         self._player.connect(
-            "error-occurred", lambda _p, msg: self.show_toast(f"Playback error: {msg}")
+            "error-occurred",
+            lambda _p, msg: self.show_toast(friendly_error_message(RuntimeError(msg), context="playback")),
         )
-
-    def _on_sidebar_toggled(self, btn: Gtk.ToggleButton) -> None:
-        self._sidebar_scroll.set_visible(btn.get_active())
 
     def _on_player_bar_toggle_pane(self, show: bool) -> None:
         self._queue_lyrics_pane.set_visible(show)
 
+    def _on_player_bar_open_lyrics(self) -> None:
+        self._queue_lyrics_pane.show_lyrics_tab()
+        self._queue_lyrics_pane.set_visible(True)
+
+    def _on_player_bar_open_queue(self) -> None:
+        self._queue_lyrics_pane.show_queue_tab()
+        self._queue_lyrics_pane.set_visible(True)
+
     def _on_compact_apply(self, _bp: Adw.Breakpoint) -> None:
+        self._split_view.set_collapsed(True)
         self._queue_lyrics_pane.set_visible(False)
-        self._player_bar.set_pane_active(False)
+        self._player_bar.set_compact(True)
+        self._player_bar.sync_pane_state(False, self._queue_lyrics_pane.get_visible_tab())
+        self._now_playing_view.set_compact(True)
 
     def _on_compact_unapply(self, _bp: Adw.Breakpoint) -> None:
-        self._queue_lyrics_pane.set_visible(True)
-        self._player_bar.set_pane_active(True)
+        self._split_view.set_collapsed(False)
+        self._player_bar.set_compact(False)
+        self._now_playing_view.set_compact(False)
 
     # ------------------------------------------------------------------
     # Navigation & History Stack
     # ------------------------------------------------------------------
 
+    def _sync_nav_buttons(self) -> None:
+        self._back_btn.set_sensitive(self._nav_index > 0)
+        self._forward_btn.set_sensitive(0 <= self._nav_index < len(self._nav_history) - 1)
+
     def _push_history(self, kind: str, payload: Any) -> None:
         entry = (kind, payload)
-        if self._nav_history and self._nav_history[-1] == entry:
+        if 0 <= self._nav_index < len(self._nav_history) and self._nav_history[self._nav_index] == entry:
             return
+        if self._nav_index < len(self._nav_history) - 1:
+            self._nav_history = self._nav_history[: self._nav_index + 1]
         self._nav_history.append(entry)
         if len(self._nav_history) > 50:
             self._nav_history = self._nav_history[-50:]
-        self._back_btn.set_sensitive(len(self._nav_history) > 1)
+        self._nav_index = len(self._nav_history) - 1
+        self._sync_nav_buttons()
 
-    def navigate_back(self) -> None:
-        """Pop the navigation history stack and restore the previous view."""
-        if len(self._nav_history) <= 1:
-            self._back_btn.set_sensitive(False)
-            return
-        self._nav_history.pop()
-        kind, payload = self._nav_history[-1]
-        self._back_btn.set_sensitive(len(self._nav_history) > 1)
-
+    def _restore_history_entry(self, kind: str, payload: Any) -> None:
         if kind == "section":
             self._select_section(str(payload), record_history=False)
         elif kind == "album":
@@ -458,6 +534,26 @@ class CadenceWindow(Adw.ApplicationWindow):
             self.open_artist(payload, record_history=False)
         elif kind == "playlist":
             self.open_playlist(payload, record_history=False)
+
+    def navigate_back(self) -> None:
+        """Step backward in navigation history."""
+        if self._nav_index <= 0:
+            self._sync_nav_buttons()
+            return
+        self._nav_index -= 1
+        self._sync_nav_buttons()
+        kind, payload = self._nav_history[self._nav_index]
+        self._restore_history_entry(kind, payload)
+
+    def navigate_forward(self) -> None:
+        """Step forward in navigation history."""
+        if self._nav_index >= len(self._nav_history) - 1:
+            self._sync_nav_buttons()
+            return
+        self._nav_index += 1
+        self._sync_nav_buttons()
+        kind, payload = self._nav_history[self._nav_index]
+        self._restore_history_entry(kind, payload)
 
     def _on_nav_row_selected(
         self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow | None
@@ -485,6 +581,8 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._content_title.set_subtitle(title)
         self._root_stack.set_visible_child_name("main")
         self._main_stack.set_visible_child_name(key)
+        if self._split_view.get_collapsed():
+            self._split_view.set_show_sidebar(False)
 
         view = self._views.get(key)
         if view is not None and hasattr(view, "ensure_loaded"):
@@ -535,6 +633,7 @@ class CadenceWindow(Adw.ApplicationWindow):
     def refresh_after_auth_change(self) -> None:
         self._auth_banner.set_revealed(False)
         self._offline_banner.set_revealed(False)
+        self._profile_btn.refresh_account(self._ytm_client.is_authenticated)
         for key in ("home", "explore", "liked", "playlists", "albums", "artists", "history"):
             view = self._views.get(key)
             if hasattr(view, "invalidate"):
@@ -542,6 +641,11 @@ class CadenceWindow(Adw.ApplicationWindow):
         cur_view = self._views.get(self._active_section)
         if cur_view is not None and hasattr(cur_view, "refresh"):
             cur_view.refresh()
+
+    def _handle_sign_out_requested(self) -> None:
+        if self._on_sign_out_cb is not None:
+            self._on_sign_out_cb()
+        self.show_toast("Signed out of YouTube Music")
 
     def show_onboarding(self) -> None:
         dlg = OnboardingDialog(

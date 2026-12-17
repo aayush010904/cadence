@@ -222,3 +222,53 @@ def test_lrclib_toggle_does_not_serve_stale_non_lrclib_cache() -> None:
     service.clear_cache()
     _ = service.get_lyrics(track)
     assert http_calls == 2
+
+
+def test_should_auto_scroll_respects_toggle_and_manual_pause() -> None:
+    from cadence.ui.queue_lyrics_pane import lyric_distance_class, should_auto_scroll
+
+    assert should_auto_scroll(True, 0.0, 100.0) is True
+    assert should_auto_scroll(True, 105.0, 102.0) is False
+    assert should_auto_scroll(True, 105.0, 105.0) is True
+    assert should_auto_scroll(False, 0.0, 100.0) is False
+
+    assert lyric_distance_class(3, -1) is None
+    assert lyric_distance_class(3, 3) is None
+    assert lyric_distance_class(2, 3) == "lyric-dist-1"
+    assert lyric_distance_class(4, 3) == "lyric-dist-1"
+    assert lyric_distance_class(1, 3) == "lyric-dist-2"
+    assert lyric_distance_class(0, 3) == "lyric-dist-far"
+    assert lyric_distance_class(7, 3) == "lyric-dist-far"
+
+
+def test_lyrics_service_coalesces_concurrent_requests() -> None:
+    import threading
+
+    calls = 0
+    started = threading.Event()
+    release = threading.Event()
+
+    class SlowYTM:
+        def get_lyrics(self, video_id: str) -> Lyrics | None:
+            nonlocal calls
+            calls += 1
+            started.set()
+            release.wait(timeout=2.0)
+            return Lyrics(plain_text=f"Lyrics for {video_id}", source="ytm")
+
+    service = LyricsService(ytm_client=SlowYTM(), lrclib_enabled=False)
+    track = _make_track("coalesce_vid")
+
+    results: list[Lyrics | None] = []
+    t1 = threading.Thread(target=lambda: results.append(service.get_lyrics(track)))
+    t2 = threading.Thread(target=lambda: results.append(service.get_lyrics(track)))
+    t1.start()
+    assert started.wait(timeout=2.0)
+    t2.start()
+    release.set()
+    t1.join(timeout=2.0)
+    t2.join(timeout=2.0)
+
+    assert calls == 1
+    assert len(results) == 2
+    assert all(r is not None and r.plain_text == "Lyrics for coalesce_vid" for r in results)

@@ -29,6 +29,7 @@ install_data(
 
 gnome.compile_schemas(
   build_by_default: true,
+  depend_files: files('io.github.cadence_music.Cadence.gschema.xml'),
 )
 
 gnome.compile_resources(

@@ -744,6 +744,8 @@ def build_ytmusicapi_headers(
     register_secret_for_redaction(auth_header)
 
     return {
+        "Accept": "*/*",
+        "Content-Type": "application/json",
         "Authorization": auth_header,
         "Cookie": creds.cookie_header,
         "Origin": creds.origin,

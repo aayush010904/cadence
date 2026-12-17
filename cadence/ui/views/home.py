@@ -15,6 +15,7 @@ from cadence.core.models import Album, Artist, Playlist, Shelf, Track
 from cadence.core.workers import WorkerPool
 from cadence.core.ytm_client import AuthExpiredError, NetworkOfflineError, YTMClient
 from cadence.ui.artwork import ArtworkCache
+from cadence.ui.errors import friendly_error_message
 from cadence.ui.views.detail import make_media_card
 
 
@@ -56,8 +57,15 @@ class HomeView(Gtk.Box):
         self._loading = False
         self._generation = 0
 
+        self._view_stack = Gtk.Stack()
+        self._view_stack.set_vhomogeneous(False)
+        self._view_stack.set_hhomogeneous(False)
+        self._view_stack.set_vexpand(True)
+
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_propagate_natural_height(False)
+        scroll.set_propagate_natural_width(False)
         scroll.set_vexpand(True)
 
         clamp = Adw.Clamp()
@@ -70,7 +78,13 @@ class HomeView(Gtk.Box):
         self._content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=22)
         clamp.set_child(self._content_box)
         scroll.set_child(clamp)
-        self.append(scroll)
+        self._view_stack.add_named(scroll, "content")
+
+        self._status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self._status_box.set_vexpand(True)
+        self._view_stack.add_named(self._status_box, "status")
+
+        self.append(self._view_stack)
 
     def ensure_loaded(self) -> None:
         if not self._loaded and not self._loading:
@@ -110,14 +124,16 @@ class HomeView(Gtk.Box):
         self._worker_pool.submit(fetch_fn, on_success=_done, on_error=_err)
 
     def _clear(self) -> None:
-        while True:
-            child = self._content_box.get_first_child()
-            if child is None:
-                break
-            self._content_box.remove(child)
+        for box in (self._content_box, self._status_box):
+            while True:
+                child = box.get_first_child()
+                if child is None:
+                    break
+                box.remove(child)
 
     def _show_skeletons(self) -> None:
         self._clear()
+        self._view_stack.set_visible_child_name("content")
         for _ in range(3):
             title_skel = Gtk.Box()
             title_skel.set_size_request(180, 22)
@@ -125,17 +141,36 @@ class HomeView(Gtk.Box):
             title_skel.add_css_class("skeleton-box")
             self._content_box.append(title_skel)
 
+            h_scroll = Gtk.ScrolledWindow()
+            h_scroll.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+            h_scroll.set_propagate_natural_width(False)
             row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
             for _card in range(5):
                 card_skel = Gtk.Box()
                 card_skel.set_size_request(156, 196)
                 card_skel.add_css_class("skeleton-box")
                 row.append(card_skel)
-            self._content_box.append(row)
+            h_scroll.set_child(row)
+            self._content_box.append(h_scroll)
 
     def _render_shelves(self, shelves: list[Shelf]) -> None:
         self._clear()
 
+        if not shelves:
+            self._view_stack.set_visible_child_name("status")
+            empty = Adw.StatusPage()
+            empty.set_icon_name("audio-x-generic-symbolic")
+            empty.set_title("Nothing to Show Yet")
+            empty.set_description("Try refreshing or searching for your favorite artists.")
+            retry_btn = Gtk.Button(label="Refresh")
+            retry_btn.add_css_class("pill")
+            retry_btn.set_halign(Gtk.Align.CENTER)
+            retry_btn.connect("clicked", lambda _b: self.refresh())
+            empty.set_child(retry_btn)
+            self._status_box.append(empty)
+            return
+
+        self._view_stack.set_visible_child_name("content")
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         title_lbl = Gtk.Label(
             label="Explore" if self._mode == "explore" else "Home"
@@ -151,14 +186,6 @@ class HomeView(Gtk.Box):
         refresh_btn.connect("clicked", lambda _b: self.refresh())
         header.append(refresh_btn)
         self._content_box.append(header)
-
-        if not shelves:
-            empty = Adw.StatusPage()
-            empty.set_icon_name("music-note-symbolic")
-            empty.set_title("Nothing to Show Yet")
-            empty.set_description("Try refreshing or searching for your favorite artists.")
-            self._content_box.append(empty)
-            return
 
         for shelf in shelves:
             if not shelf.items:
@@ -188,6 +215,7 @@ class HomeView(Gtk.Box):
 
     def _render_error(self, exc: Exception) -> None:
         self._clear()
+        self._view_stack.set_visible_child_name("status")
         status = Adw.StatusPage()
         if isinstance(exc, NetworkOfflineError):
             self._on_network_offline()
@@ -221,13 +249,14 @@ class HomeView(Gtk.Box):
         else:
             status.set_icon_name("dialog-error-symbolic")
             status.set_title("Could Not Load Feed")
-            status.set_description(str(exc))
+            status.set_description(friendly_error_message(exc, context=self._mode))
             retry_btn = Gtk.Button(label="Retry")
             retry_btn.add_css_class("pill")
+            retry_btn.add_css_class("suggested-action")
             retry_btn.set_halign(Gtk.Align.CENTER)
             retry_btn.connect("clicked", lambda _b: self.refresh())
             status.set_child(retry_btn)
-        self._content_box.append(status)
+        self._status_box.append(status)
 
     def _handle_item_open(self, item: Track | Album | Playlist | Artist) -> None:
         if isinstance(item, Track):
@@ -251,7 +280,9 @@ class HomeView(Gtk.Box):
                     if alb.tracks
                     else self._on_toast("Album has no playable tracks")
                 ),
-                on_error=lambda exc: self._on_toast(str(exc)),
+                on_error=lambda exc: self._on_toast(
+                    friendly_error_message(exc, context="playback")
+                ),
             )
         elif isinstance(item, Playlist):
             self._worker_pool.submit(
@@ -262,5 +293,7 @@ class HomeView(Gtk.Box):
                     if pl.tracks
                     else self._on_toast("Playlist has no playable tracks")
                 ),
-                on_error=lambda exc: self._on_toast(str(exc)),
+                on_error=lambda exc: self._on_toast(
+                    friendly_error_message(exc, context="playback")
+                ),
             )

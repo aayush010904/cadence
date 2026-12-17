@@ -1,8 +1,9 @@
-"""Compact frosted bottom PlayerBar widget with expand-to-Now-Playing support."""
+"""Compact native GNOME bottom PlayerBar widget with Like, Queue, Lyrics, and Now Playing."""
 
 from __future__ import annotations
 
 from pathlib import Path
+import time
 from typing import Any, Callable
 
 import gi
@@ -14,8 +15,11 @@ gi.require_version("Pango", "1.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango
 
 from cadence.audio.player import AudioPlayer, PlaybackState
-from cadence.core.models import Track
+from cadence.core.models import RepeatMode, Track
+from cadence.core.workers import WorkerPool
+from cadence.core.ytm_client import YTMClient
 from cadence.ui.artwork import ArtworkCache
+from cadence.ui.errors import friendly_error_message
 
 _THUMB_SIZE = 44
 
@@ -31,7 +35,7 @@ def format_duration(seconds: float) -> str:
 
 
 class PlayerBar(Gtk.Box):
-    """Compact persistent bottom playback bar with strictly bounded 44x44 cover art."""
+    """Persistent bottom playback bar with balanced track info, transport, and pane toggles."""
 
     def __init__(
         self,
@@ -39,8 +43,13 @@ class PlayerBar(Gtk.Box):
         player: AudioPlayer,
         artwork_cache: ArtworkCache,
         settings: Gio.Settings | None = None,
+        ytm_client: YTMClient | None = None,
+        worker_pool: WorkerPool | None = None,
         on_toggle_pane: Callable[[bool], None] | None = None,
+        on_open_lyrics: Callable[[], None] | None = None,
+        on_open_queue: Callable[[], None] | None = None,
         on_expand_now_playing: Callable[[], None] | None = None,
+        on_toast: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.add_css_class("cadence-player-bar")
@@ -49,29 +58,41 @@ class PlayerBar(Gtk.Box):
         self._player = player
         self._artwork_cache = artwork_cache
         self._settings = settings
+        self._ytm_client = ytm_client
+        self._worker_pool = worker_pool
         self._on_toggle_pane = on_toggle_pane
+        self._on_open_lyrics = on_open_lyrics
+        self._on_open_queue = on_open_queue
         self._on_expand_now_playing = on_expand_now_playing
+        self._on_toast = on_toast
 
-        self._seeking = False
+        self._user_scrub_until: float = 0.0
         self._seek_debounce_id: int | None = None
         self._pending_seek_target: float = 0.0
         self._current_duration: float = 0.0
         self._current_thumb_url: str | None = None
         self._syncing_volume_ui = False
         self._syncing_pane_btn = False
+        self._syncing_controls = False
+        self._last_nonzero_vol: float = max(0.25, self._player.volume)
+        self._pane_open: bool = True
+        self._active_pane_tab: str = "queue"
 
         self._build_ui()
         self._connect_signals()
         self._sync_initial_state()
 
     def _build_ui(self) -> None:
-        # Left: Clickable Artwork + Track Info (expands to Now Playing)
+        # Left: Clickable Artwork + Track Info + Quick Like button
+        left_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        left_box.set_valign(Gtk.Align.CENTER)
+
         info_btn = Gtk.Button()
         info_btn.add_css_class("flat")
         info_btn.add_css_class("cadence-player-info-btn")
-        info_btn.set_tooltip_text("Expand Now Playing")
+        info_btn.set_tooltip_text("Open Now Playing (Ctrl+N)")
         info_btn.set_valign(Gtk.Align.CENTER)
-        info_btn.set_size_request(170, -1)
+        info_btn.set_size_request(120, -1)
         info_btn.connect("clicked", self._on_expand_clicked)
 
         info_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
@@ -90,7 +111,7 @@ class PlayerBar(Gtk.Box):
         self._art_stack.set_size_request(_THUMB_SIZE, _THUMB_SIZE)
         fallback_icon = Gtk.Image.new_from_icon_name("audio-x-generic-symbolic")
         fallback_icon.set_pixel_size(20)
-        fallback_icon.add_css_class("dim-label")
+        fallback_icon.add_css_class("dimmed")
         self._art_stack.add_named(fallback_icon, "placeholder")
 
         self._art_picture = Gtk.Picture()
@@ -109,50 +130,77 @@ class PlayerBar(Gtk.Box):
         self._title_label = Gtk.Label(label="Nothing Playing")
         self._title_label.set_xalign(0.0)
         self._title_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self._title_label.set_max_width_chars(24)
+        self._title_label.set_max_width_chars(22)
         self._title_label.add_css_class("heading")
         labels_box.append(self._title_label)
 
-        self._artist_label = Gtk.Label(label="Select a track to listen")
+        self._artist_label = Gtk.Label(label="Select a song to listen")
         self._artist_label.set_xalign(0.0)
         self._artist_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self._artist_label.set_max_width_chars(24)
-        self._artist_label.add_css_class("dim-label")
+        self._artist_label.set_max_width_chars(22)
+        self._artist_label.add_css_class("dimmed")
         self._artist_label.add_css_class("caption")
         labels_box.append(self._artist_label)
 
         info_box.append(labels_box)
         info_btn.set_child(info_box)
-        self.append(info_btn)
+        left_box.append(info_btn)
 
-        # Center: Compact Transport + Seek bar
-        center_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._like_btn = Gtk.ToggleButton()
+        self._like_btn.set_icon_name("non-starred-symbolic")
+        self._like_btn.add_css_class("flat")
+        self._like_btn.add_css_class("circular")
+        self._like_btn.set_valign(Gtk.Align.CENTER)
+        self._like_btn.set_tooltip_text("Like Song")
+        self._like_btn.set_sensitive(False)
+        self._like_btn.connect("toggled", self._on_like_toggled)
+        left_box.append(self._like_btn)
+
+        self.append(left_box)
+
+        # Center: Transport + Seek bar
+        center_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         center_box.set_hexpand(True)
         center_box.set_valign(Gtk.Align.CENTER)
 
         controls_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         controls_box.set_halign(Gtk.Align.CENTER)
 
+        self._shuffle_btn = Gtk.ToggleButton()
+        self._shuffle_btn.set_icon_name("media-playlist-shuffle-symbolic")
+        self._shuffle_btn.add_css_class("flat")
+        self._shuffle_btn.add_css_class("circular")
+        self._shuffle_btn.set_tooltip_text("Shuffle: Off")
+        self._shuffle_btn.connect("toggled", self._on_shuffle_toggled)
+        controls_box.append(self._shuffle_btn)
+
         self._prev_btn = Gtk.Button.new_from_icon_name("media-skip-backward-symbolic")
         self._prev_btn.add_css_class("flat")
         self._prev_btn.add_css_class("circular")
-        self._prev_btn.set_tooltip_text("Previous")
+        self._prev_btn.set_tooltip_text("Previous Track")
         self._prev_btn.connect("clicked", lambda _b: self._player.previous())
         controls_box.append(self._prev_btn)
 
         self._play_btn = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
         self._play_btn.add_css_class("suggested-action")
         self._play_btn.add_css_class("circular")
-        self._play_btn.set_tooltip_text("Play / Pause")
+        self._play_btn.set_tooltip_text("Play (Space)")
         self._play_btn.connect("clicked", lambda _b: self._player.toggle_play_pause())
         controls_box.append(self._play_btn)
 
         self._next_btn = Gtk.Button.new_from_icon_name("media-skip-forward-symbolic")
         self._next_btn.add_css_class("flat")
         self._next_btn.add_css_class("circular")
-        self._next_btn.set_tooltip_text("Next")
+        self._next_btn.set_tooltip_text("Next Track")
         self._next_btn.connect("clicked", lambda _b: self._player.next())
         controls_box.append(self._next_btn)
+
+        self._repeat_btn = Gtk.Button.new_from_icon_name("media-playlist-consecutive-symbolic")
+        self._repeat_btn.add_css_class("flat")
+        self._repeat_btn.add_css_class("circular")
+        self._repeat_btn.set_tooltip_text("Repeat: Off")
+        self._repeat_btn.connect("clicked", self._on_repeat_clicked)
+        controls_box.append(self._repeat_btn)
 
         center_box.append(controls_box)
 
@@ -162,7 +210,7 @@ class PlayerBar(Gtk.Box):
         self._elapsed_label = Gtk.Label(label="0:00")
         self._elapsed_label.add_css_class("numeric")
         self._elapsed_label.add_css_class("caption")
-        self._elapsed_label.add_css_class("dim-label")
+        self._elapsed_label.add_css_class("dimmed")
         seek_box.append(self._elapsed_label)
 
         self._seek_adj = Gtk.Adjustment(
@@ -173,12 +221,11 @@ class PlayerBar(Gtk.Box):
         )
         self._seek_scale.set_draw_value(False)
         self._seek_scale.set_hexpand(True)
-        self._seek_scale.set_size_request(140, -1)
+        self._seek_scale.set_size_request(120, -1)
         self._seek_scale.add_css_class("cadence-compact-scale")
 
         click_gesture = Gtk.GestureClick()
         click_gesture.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
-        click_gesture.connect("pressed", self._on_seek_pressed)
         click_gesture.connect("released", self._on_seek_released)
         self._seek_scale.add_controller(click_gesture)
         self._seek_scale.connect("change-value", self._on_seek_change_value)
@@ -187,13 +234,13 @@ class PlayerBar(Gtk.Box):
         self._duration_label = Gtk.Label(label="0:00")
         self._duration_label.add_css_class("numeric")
         self._duration_label.add_css_class("caption")
-        self._duration_label.add_css_class("dim-label")
+        self._duration_label.add_css_class("dimmed")
         seek_box.append(self._duration_label)
 
         center_box.append(seek_box)
         self.append(center_box)
 
-        # Right: Volume + Queue/Lyrics toggle + Expand Now Playing button
+        # Right: Volume + Lyrics + Queue + Expand Now Playing
         right_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
         right_box.set_valign(Gtk.Align.CENTER)
         right_box.set_halign(Gtk.Align.END)
@@ -235,15 +282,40 @@ class PlayerBar(Gtk.Box):
         self._vol_pct_label.add_css_class("numeric")
         vol_box.append(self._vol_pct_label)
 
+        mute_btn = Gtk.Button(label="Mute")
+        mute_btn.add_css_class("flat")
+        mute_btn.add_css_class("caption")
+        mute_btn.connect("clicked", self._on_mute_clicked)
+        self._mute_btn = mute_btn
+        vol_box.append(mute_btn)
+
         vol_popover.set_child(vol_box)
         self._vol_btn.set_popover(vol_popover)
         right_box.append(self._vol_btn)
+
+        self._inline_vol_scale = Gtk.Scale(
+            orientation=Gtk.Orientation.HORIZONTAL, adjustment=self._vol_adj
+        )
+        self._inline_vol_scale.set_draw_value(False)
+        self._inline_vol_scale.set_size_request(84, -1)
+        self._inline_vol_scale.set_valign(Gtk.Align.CENTER)
+        self._inline_vol_scale.set_tooltip_text("Volume")
+        self._inline_vol_scale.add_css_class("cadence-compact-scale")
+        right_box.append(self._inline_vol_scale)
+
+        self._lyrics_btn = Gtk.ToggleButton()
+        self._lyrics_btn.set_icon_name("format-justify-left-symbolic")
+        self._lyrics_btn.add_css_class("flat")
+        self._lyrics_btn.add_css_class("circular")
+        self._lyrics_btn.set_tooltip_text("Lyrics")
+        self._lyrics_btn.connect("toggled", self._on_lyrics_btn_toggled)
+        right_box.append(self._lyrics_btn)
 
         self._pane_btn = Gtk.ToggleButton()
         self._pane_btn.set_icon_name("view-list-symbolic")
         self._pane_btn.add_css_class("flat")
         self._pane_btn.add_css_class("circular")
-        self._pane_btn.set_tooltip_text("Toggle Queue & Lyrics Panel")
+        self._pane_btn.set_tooltip_text("Up Next Queue")
         self._pane_btn.set_active(True)
         self._pane_btn.connect("toggled", self._on_pane_btn_toggled)
         right_box.append(self._pane_btn)
@@ -251,11 +323,17 @@ class PlayerBar(Gtk.Box):
         self._expand_btn = Gtk.Button.new_from_icon_name("pan-up-symbolic")
         self._expand_btn.add_css_class("flat")
         self._expand_btn.add_css_class("circular")
-        self._expand_btn.set_tooltip_text("Expand Now Playing")
+        self._expand_btn.set_tooltip_text("Open Now Playing (Ctrl+N)")
         self._expand_btn.connect("clicked", self._on_expand_clicked)
         right_box.append(self._expand_btn)
 
         self.append(right_box)
+
+    def set_compact(self, compact: bool) -> None:
+        """Hide secondary transport toggles on narrow windows to keep the bar uncluttered."""
+        self._shuffle_btn.set_visible(not compact)
+        self._repeat_btn.set_visible(not compact)
+        self._inline_vol_scale.set_visible(not compact)
 
     def _on_expand_clicked(self, _btn: Gtk.Button) -> None:
         if self._on_expand_now_playing is not None:
@@ -266,6 +344,7 @@ class PlayerBar(Gtk.Box):
         self._player.connect("state-changed", self._on_state_changed)
         self._player.connect("position-updated", self._on_position_updated)
         self._player.connect("duration-changed", self._on_duration_changed)
+        self._player.connect("queue-changed", lambda _p: self._sync_queue_controls())
         if self._settings is not None:
             self._settings.connect("changed::volume", self._on_settings_volume_changed)
 
@@ -273,19 +352,145 @@ class PlayerBar(Gtk.Box):
         self._update_track_display(self._player.current_track)
         self._update_play_icon(self._player.state)
         self._update_volume_ui(self._player.volume)
+        self._sync_queue_controls()
+        self.sync_pane_state(True, "queue")
 
-    def set_pane_active(self, active: bool) -> None:
+    def _sync_queue_controls(self) -> None:
+        q = self._player.queue
+        self._syncing_controls = True
+        try:
+            self._shuffle_btn.set_active(q.shuffle)
+            if q.shuffle:
+                self._shuffle_btn.add_css_class("accent")
+                self._shuffle_btn.set_tooltip_text("Shuffle: On")
+            else:
+                self._shuffle_btn.remove_css_class("accent")
+                self._shuffle_btn.set_tooltip_text("Shuffle: Off")
+
+            mode = q.repeat_mode
+            if mode == RepeatMode.ALL:
+                self._repeat_btn.set_icon_name("media-playlist-repeat-symbolic")
+                self._repeat_btn.set_tooltip_text("Repeat: All")
+                self._repeat_btn.add_css_class("accent")
+            elif mode == RepeatMode.ONE:
+                self._repeat_btn.set_icon_name("media-playlist-repeat-song-symbolic")
+                self._repeat_btn.set_tooltip_text("Repeat: One")
+                self._repeat_btn.add_css_class("accent")
+            else:
+                self._repeat_btn.set_icon_name("media-playlist-consecutive-symbolic")
+                self._repeat_btn.set_tooltip_text("Repeat: Off")
+                self._repeat_btn.remove_css_class("accent")
+        finally:
+            self._syncing_controls = False
+
+    def _on_shuffle_toggled(self, btn: Gtk.ToggleButton) -> None:
+        if self._syncing_controls:
+            return
+        self._player.set_shuffle(btn.get_active())
+
+    def _on_repeat_clicked(self, _btn: Gtk.Button) -> None:
+        cur = self._player.queue.repeat_mode
+        order = [RepeatMode.OFF, RepeatMode.ALL, RepeatMode.ONE]
+        nxt = order[(order.index(cur) + 1) % len(order)]
+        self._player.set_repeat_mode(nxt)
+
+    def _on_like_toggled(self, btn: Gtk.ToggleButton) -> None:
+        if self._syncing_controls:
+            return
+        track = self._player.current_track
+        if track is None or self._ytm_client is None or self._worker_pool is None:
+            return
+        if not self._ytm_client.is_authenticated:
+            self._syncing_controls = True
+            btn.set_active(False)
+            self._syncing_controls = False
+            if self._on_toast:
+                self._on_toast("Sign in to save Liked Songs")
+            return
+        liked = btn.get_active()
+        rating = "LIKE" if liked else "INDIFFERENT"
+        track.is_liked = liked
+        self._apply_like_button_style(liked)
+
+        self._worker_pool.submit(
+            self._ytm_client.rate_song,
+            track.video_id,
+            rating,
+            on_success=lambda _ok: (
+                self._on_toast("Added to Liked Songs" if liked else "Removed from Liked Songs")
+                if self._on_toast
+                else None
+            ),
+            on_error=lambda exc: (
+                self._on_toast(friendly_error_message(exc, context="like"))
+                if self._on_toast
+                else None
+            ),
+        )
+
+    def _apply_like_button_style(self, liked: bool) -> None:
+        self._like_btn.set_icon_name(
+            "emblem-favorite-symbolic" if liked else "non-starred-symbolic"
+        )
+        self._like_btn.set_tooltip_text("Remove from Liked Songs" if liked else "Like Song")
+        if liked:
+            self._like_btn.add_css_class("accent")
+        else:
+            self._like_btn.remove_css_class("accent")
+
+    def sync_pane_state(self, open_pane: bool, tab: str) -> None:
+        """Synchronize Queue and Lyrics toggle buttons with the side pane state."""
+        self._pane_open = open_pane
+        self._active_pane_tab = tab
         self._syncing_pane_btn = True
         try:
-            if self._pane_btn.get_active() != active:
-                self._pane_btn.set_active(active)
+            q_active = open_pane and tab == "queue"
+            l_active = open_pane and tab == "lyrics"
+            self._pane_btn.set_active(q_active)
+            self._lyrics_btn.set_active(l_active)
+            if q_active:
+                self._pane_btn.add_css_class("accent")
+            else:
+                self._pane_btn.remove_css_class("accent")
+            if l_active:
+                self._lyrics_btn.add_css_class("accent")
+            else:
+                self._lyrics_btn.remove_css_class("accent")
         finally:
             self._syncing_pane_btn = False
 
+    def set_pane_active(self, active: bool) -> None:
+        self.sync_pane_state(active, self._active_pane_tab)
+
     def _on_pane_btn_toggled(self, btn: Gtk.ToggleButton) -> None:
-        if self._syncing_pane_btn or self._on_toggle_pane is None:
+        if self._syncing_pane_btn:
             return
-        self._on_toggle_pane(btn.get_active())
+        want_open = btn.get_active()
+        if want_open:
+            if self._on_open_queue is not None:
+                self._on_open_queue()
+            elif self._on_toggle_pane is not None:
+                self._on_toggle_pane(True)
+            self.sync_pane_state(True, "queue")
+        else:
+            if self._on_toggle_pane is not None:
+                self._on_toggle_pane(False)
+            self.sync_pane_state(False, "queue")
+
+    def _on_lyrics_btn_toggled(self, btn: Gtk.ToggleButton) -> None:
+        if self._syncing_pane_btn:
+            return
+        want_open = btn.get_active()
+        if want_open:
+            if self._on_open_lyrics is not None:
+                self._on_open_lyrics()
+            elif self._on_toggle_pane is not None:
+                self._on_toggle_pane(True)
+            self.sync_pane_state(True, "lyrics")
+        else:
+            if self._on_toggle_pane is not None:
+                self._on_toggle_pane(False)
+            self.sync_pane_state(False, "lyrics")
 
     def _on_track_changed(self, _player: Any, track: Track | None) -> None:
         self._update_track_display(track)
@@ -293,14 +498,29 @@ class PlayerBar(Gtk.Box):
     def _update_track_display(self, track: Track | None) -> None:
         if track is None:
             self._title_label.set_text("Nothing Playing")
-            self._artist_label.set_text("Select a track to listen")
+            self._artist_label.set_text("Select a song to listen")
             self._current_thumb_url = None
             self._art_stack.set_visible_child_name("placeholder")
             self._current_duration = 0.0
             self._elapsed_label.set_text("0:00")
             self._duration_label.set_text("0:00")
             self._seek_adj.set_value(0.0)
+            self._like_btn.set_sensitive(False)
+            self._syncing_controls = True
+            try:
+                self._like_btn.set_active(False)
+                self._apply_like_button_style(False)
+            finally:
+                self._syncing_controls = False
             return
+
+        self._like_btn.set_sensitive(self._ytm_client is not None)
+        self._syncing_controls = True
+        try:
+            self._like_btn.set_active(bool(track.is_liked))
+            self._apply_like_button_style(bool(track.is_liked))
+        finally:
+            self._syncing_controls = False
 
         self._title_label.set_text(track.title or "Unknown Title")
         self._artist_label.set_text(track.artist_display)
@@ -344,13 +564,13 @@ class PlayerBar(Gtk.Box):
     def _update_play_icon(self, state: PlaybackState) -> None:
         if state == PlaybackState.PLAYING:
             self._play_btn.set_icon_name("media-playback-pause-symbolic")
-            self._play_btn.set_tooltip_text("Pause")
+            self._play_btn.set_tooltip_text("Pause (Space)")
         elif state == PlaybackState.BUFFERING:
             self._play_btn.set_icon_name("content-loading-symbolic")
             self._play_btn.set_tooltip_text("Buffering…")
         else:
             self._play_btn.set_icon_name("media-playback-start-symbolic")
-            self._play_btn.set_tooltip_text("Play")
+            self._play_btn.set_tooltip_text("Play (Space)")
 
     def _on_duration_changed(self, _player: Any, duration_sec: float) -> None:
         if duration_sec > 0:
@@ -365,20 +585,16 @@ class PlayerBar(Gtk.Box):
             self._current_duration = float(dur_sec)
             self._seek_adj.set_upper(max(1.0, self._current_duration))
             self._duration_label.set_text(format_duration(self._current_duration))
-        if not self._seeking:
+        if time.monotonic() >= self._user_scrub_until:
             self._seek_adj.set_value(max(0.0, min(pos_sec, self._seek_adj.get_upper())))
             self._elapsed_label.set_text(format_duration(pos_sec))
 
-    def _on_seek_pressed(self, *_args: Any) -> None:
-        self._seeking = True
-
     def _on_seek_released(self, *_args: Any) -> None:
-        self._seeking = False
         if self._seek_debounce_id is not None:
             GLib.source_remove(self._seek_debounce_id)
             self._seek_debounce_id = None
-        target = self._seek_adj.get_value()
-        self._player.seek(target)
+            self._user_scrub_until = time.monotonic() + 0.35
+            self._player.seek(self._pending_seek_target)
 
     def _on_seek_change_value(
         self, _scale: Gtk.Scale, _scroll_type: Gtk.ScrollType, value: float
@@ -386,24 +602,37 @@ class PlayerBar(Gtk.Box):
         clamped = max(0.0, min(float(value), self._seek_adj.get_upper()))
         self._elapsed_label.set_text(format_duration(clamped))
         self._pending_seek_target = clamped
+        self._user_scrub_until = time.monotonic() + 0.45
         if self._seek_debounce_id is not None:
             GLib.source_remove(self._seek_debounce_id)
 
         def _commit() -> bool:
             self._seek_debounce_id = None
-            if not self._seeking:
-                self._player.seek(self._pending_seek_target)
+            self._player.seek(self._pending_seek_target)
             return False
 
-        self._seek_debounce_id = GLib.timeout_add(120, _commit)
+        self._seek_debounce_id = GLib.timeout_add(80, _commit)
         return False
 
     def _on_volume_slider_changed(self, adj: Gtk.Adjustment) -> None:
         if self._syncing_volume_ui:
             return
         val = max(0.0, min(1.0, float(adj.get_value())))
+        if val > 0.01:
+            self._last_nonzero_vol = val
         self._update_volume_icon_and_label(val)
         self._player.set_volume(val)
+
+    def _on_mute_clicked(self, _btn: Gtk.Button) -> None:
+        cur = self._player.volume
+        if cur > 0.01:
+            self._last_nonzero_vol = cur
+            self._player.set_volume(0.0)
+            self._update_volume_ui(0.0)
+        else:
+            restore = self._last_nonzero_vol if self._last_nonzero_vol > 0.01 else 0.5
+            self._player.set_volume(restore)
+            self._update_volume_ui(restore)
 
     def _on_settings_volume_changed(self, _settings: Any, _key: str) -> None:
         if self._settings is None:
@@ -422,6 +651,7 @@ class PlayerBar(Gtk.Box):
     def _update_volume_icon_and_label(self, volume: float) -> None:
         pct = int(round(volume * 100))
         self._vol_pct_label.set_text(f"{pct}%")
+        self._mute_btn.set_label("Unmute" if volume <= 0.01 else "Mute")
         if volume <= 0.01:
             icon_name = "audio-volume-muted-symbolic"
         elif volume < 0.35:

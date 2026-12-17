@@ -102,7 +102,7 @@ def _default_http_get(
     return requests.get(
         url,
         params=params,
-        headers={"User-Agent": "Cadence/0.1.0"},
+        headers={"User-Agent": "Cadence/0.1.0 (https://github.com/aayush010904/cadence)"},
         timeout=timeout,
     )
 
@@ -121,6 +121,8 @@ class LyricsService:
         self._http_get = http_get or _default_http_get
         self._lock = threading.Lock()
         self._cache: dict[tuple[str, bool], Lyrics] = {}
+        self._in_flight: dict[tuple[str, bool], threading.Event] = {}
+        self._in_flight_results: dict[tuple[str, bool], tuple[Lyrics | None, Exception | None]] = {}
 
     def _is_lrclib_enabled(self) -> bool:
         if callable(self._lrclib_enabled):
@@ -201,24 +203,55 @@ class LyricsService:
             return None
 
     def get_lyrics(self, track: Track) -> Lyrics | None:
-        """Retrieve lyrics for `track`. Never contacts LRCLIB unless explicitly enabled."""
+        """Retrieve lyrics for `track`, coalescing concurrent requests for the same track."""
         enabled = self._is_lrclib_enabled()
         cache_key = (track.video_id, enabled)
 
-        with self._lock:
-            cached = self._cache.get(cache_key)
-        if cached is not None:
-            return cached
-
-        result: Lyrics | None = None
-        if enabled:
-            result = self._fetch_lrclib(track)
-
-        if result is None:
-            result = self._fetch_ytm(track.video_id)
-
-        if result is not None:
+        while True:
+            waiter: threading.Event | None = None
             with self._lock:
-                self._cache[cache_key] = result
+                cached = self._cache.get(cache_key)
+                if cached is not None:
+                    return cached
+                existing = self._in_flight.get(cache_key)
+                if existing is not None:
+                    waiter = existing
+                else:
+                    event = threading.Event()
+                    self._in_flight[cache_key] = event
 
-        return result
+            if waiter is not None:
+                waiter.wait(timeout=15.0)
+                with self._lock:
+                    cached = self._cache.get(cache_key)
+                    if cached is not None:
+                        return cached
+                    res_tuple = self._in_flight_results.get(cache_key)
+                if res_tuple is not None:
+                    res, err = res_tuple
+                    if err is not None:
+                        raise err
+                    return res
+                continue
+
+            result: Lyrics | None = None
+            error: Exception | None = None
+            try:
+                if enabled:
+                    result = self._fetch_lrclib(track)
+                if result is None:
+                    result = self._fetch_ytm(track.video_id)
+            except Exception as exc:
+                error = exc
+            finally:
+                with self._lock:
+                    if result is not None and error is None:
+                        self._cache[cache_key] = result
+                    self._in_flight_results[cache_key] = (result, error)
+                    ev = self._in_flight.pop(cache_key, None)
+                if ev is not None:
+                    ev.set()
+
+            if error is not None:
+                raise error
+            return result

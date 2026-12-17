@@ -18,10 +18,10 @@ from cadence.core.models import AudioQuality, Track
 from cadence.core.storage import Storage, ensure_secure_dir, ensure_secure_file
 
 QUALITY_FORMAT_MAP: dict[AudioQuality, str] = {
-    AudioQuality.LOW: "bestaudio[abr<=64]/worstaudio/bestaudio/best",
-    AudioQuality.NORMAL: "bestaudio[abr<=128]/bestaudio/best",
-    AudioQuality.HIGH: "bestaudio[abr<=192]/bestaudio/best",
-    AudioQuality.BEST: "bestaudio/best",
+    AudioQuality.LOW: "bestaudio[abr<=64][protocol=https]/bestaudio[abr<=64]/worstaudio/bestaudio/best",
+    AudioQuality.NORMAL: "bestaudio[abr<=128][protocol=https]/bestaudio[abr<=128]/bestaudio/best",
+    AudioQuality.HIGH: "bestaudio[abr<=192][protocol=https]/bestaudio[abr<=192]/bestaudio/best",
+    AudioQuality.BEST: "bestaudio[protocol=https]/bestaudio/best",
 }
 
 

@@ -1,66 +1,89 @@
+<div align="center">
+
+<img src="data/icons/hicolor/scalable/apps/io.github.cadence_music.Cadence.svg" alt="Cadence Icon" width="108" />
+
 # Cadence
 
-A lightweight, privacy-focused native Linux desktop client for YouTube Music built with **GTK4**, **Libadwaita**, and **GStreamer `playbin3`** — with zero Electron or WebKitGTK overhead.
+**A flagship, privacy-first native Linux desktop client for YouTube Music — built with GTK4, Libadwaita, and GStreamer.**
 
-Works natively on **GNOME** as well as **KDE Plasma, Hyprland, Sway, XFCE, Cinnamon, and other Linux desktops**.
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![GTK4 & Libadwaita](https://img.shields.io/badge/UI-GTK4%20%2B%20Libadwaita-4a86cf.svg)](https://gnome.pages.gnome.org/libadwaita/)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776ab.svg)](pyproject.toml)
+[![GitHub Repo](https://img.shields.io/badge/GitHub-aayush010904%2Fcadence-181717.svg?logo=github)](https://github.com/aayush010904/cadence)
+
+<br />
+
+<img src="assets/preview-now-playing.png" alt="Cadence Now Playing with Seamless Synced Lyrics" width="880" />
+
+</div>
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/preview-home.png" alt="Cadence Home View (Adwaita Dark)" />
+      <br />
+      <sub><b>Dark Mode</b> — Native Libadwaita sidebar, Back/Forward history, and persistent player bar</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/preview-light.png" alt="Cadence Home View (Adwaita Light)" />
+      <br />
+      <sub><b>Light Mode</b> — Adaptive Adwaita Light theme with dynamic artwork accent and Up Next queue</sub>
+    </td>
+  </tr>
+</table>
+
+---
 
 ## Features
 
-- **Native GTK4 + Libadwaita Interface:**
-  - Unified header bar with **Minimize / Maximize / Close** window controls, **Back navigation history** (`Alt+Left`), and sidebar toggles.
-  - **Resizable side panels** (`Gtk.Paned`) for both the left navigation sidebar and right Queue & Lyrics pane.
-  - **Compact frosted bottom player bar** with strictly bounded `44×44` cover art.
-  - **Expandable Metrolist-inspired Now Playing view:** Click the bottom player bar (or expand chevron) to slide up into an immersive full-window player with blurred ambient artwork backdrop, `320×320` rounded cover art, quick Like & Download actions, slim-cut seek bar, Material 3 Expressive transport controls, and side-by-side Synced Lyrics / Up Next queue (`Esc` or collapse chevron returns to the mini player).
-- **BitChord-Inspired Dynamic Theming:**
-  - Dynamic artwork-driven accent color extraction with WCAG contrast clamping (`>= 4.5:1`).
-  - Theme modes: **Follow System**, **Light**, **Dark**, and **OLED True Black** (`#000000` canvas).
-- **Frictionless Default-Browser Sign-In:**
-  - Click **Sign in with YouTube Music** to open `music.youtube.com` in your **default browser** (Firefox, Zen, LibreWolf, Floorp, Chrome, Brave, Chromium, Vivaldi, Edge), then click **Connect Account** — no Chrome dependency and no DevTools copy-paste required.
+- **Apple Music–Inspired Seamless Now Playing:**
+  - Full-bleed blurred artwork backdrop with a Libadwaita-tinted ambient canvas and **zero boxy containers** behind Lyrics & Up Next.
+  - **Progressive Blur & Focus:** Active synced lyric lines stay razor-sharp while surrounding lines and distant queue tracks soften gently — and sharpen instantly when you scroll or hover.
+  - **Click-to-Seek Lyrics:** Click any timestamped lyric line to jump straight to that moment in the song (with automatic 5-second pause on manual scrolling so the UI never fights you).
+  - **Fullscreen Mode (`F11`):** Dedicated fullscreen toggle in the Now Playing header bar for distraction-free listening.
+- **Flagship GNOME / Libadwaita Experience:**
+  - **Responsive `Adw.OverlaySplitView`:** Collapses smoothly into an overlay drawer on half-screen tiled windows, with linked **Back / Forward** navigation (`Alt+Left` / `Alt+Right`).
+  - **Profile Hub:** Circular user avatar (or **Sign In** pill when signed out) with quick access to **Liked Songs**, **Playlists**, **Listening History**, **Preferences** (`Ctrl+,`), **Keyboard Shortcuts** (`Ctrl+?`), **About**, and **Sign Out** with confirmation.
+  - **System Accent & Theme Modes:** Honors your GNOME System Accent Color out of the box, with optional **Dynamic Artwork Accent** (WCAG `>= 4.5:1` contrast clamping), **Follow System**, **Light**, **Dark**, and **OLED True Black** (`#000000`).
 - **GStreamer `playbin3` Audio Engine:**
-  - Bitrate quality presets (`low`, `normal`, `high`, `best` including Premium 256 kbps AAC / high-bitrate Opus).
-  - Next-track pre-fetching and seamless gapless `about-to-finish` handover.
-  - Automatic stream URL TTL caching and single-shot HTTP 403 refresh with position restore.
-  - Queue management, shuffle/repeat, YTM Watch Radio autoplay, and session state persistence across restarts.
-- **Offline Downloads & LRU Auto-Cache:**
-  - Explicit downloads for tracks, albums, and playlists (pinned and never auto-evicted) with background playlist reconciliation when online.
-  - Configurable auto-cache (default 1024 MiB) with LRU eviction that protects explicit downloads and the active track.
+  - Quality presets (`low`, `normal`, `high`, `best` including Premium 256 kbps AAC / high-bitrate Opus) with direct progressive HTTPS seeking.
+  - Next-track pre-fetching, gapless `about-to-finish` transitions, URL TTL caching, and automatic single-shot HTTP 403 refresh with position restore.
+- **Offline Downloads & Auto-Cache:**
+  - Explicit downloads for songs, albums, and playlists (pinned and never auto-evicted) plus configurable LRU auto-cache.
 - **Desktop Integration:**
-  - Full **MPRIS2** service (`org.mpris.MediaPlayer2.cadence`) for media keys, panel widgets, and lock-screen controls on GNOME, KDE, Hyprland/playerctl, and XFCE.
+  - Full **MPRIS2** (`org.mpris.MediaPlayer2.cadence`) for media keys, GNOME Quick Settings, KDE Media Player, Waybar, and `playerctl`.
   - **Background Portal** (`Xdp.Portal.request_background`) to keep audio playing cleanly when the window is closed.
-- **Catalog, Library, Lyrics & Scrobbling:**
-  - Browse **Home**, **Explore**, **Search**, **Liked Songs**, **Playlists** (create/edit/delete/reorder items), **Albums**, **Artists**, **History**, and **Downloads**.
-  - Time-synced LRC lyrics (click any line to seek) via opt-in LRCLIB with YouTube Music static lyrics fallback.
-  - Opt-in **ListenBrainz** `playing_now` and scrobbling (50% or 4 minutes threshold) with an offline SQLite retry queue.
+- **Zero-Telemetry Privacy:**
+  - Opt-in **LRCLIB** synced lyrics and opt-in **ListenBrainz** scrobbling (both **OFF** by default).
 
-## Privacy & Security Guarantees
+---
 
-- **Zero Telemetry:** No analytics, no crash reporting, no update checks, and no unsolicited background pings.
-- **Hardened XDG Permissions:**
-  - All Cadence XDG directories (`$XDG_DATA_HOME/cadence`, `$XDG_CACHE_HOME/cadence`, `$XDG_CONFIG_HOME/cadence`) are created with mode `0700`.
-  - All local data files (`cadence.db`, fallback `credentials.json`, downloaded audio, cached artwork, ephemeral cookie files) enforce mode `0600`.
-- **Keyring Credential Storage:**
-  - YouTube Music session cookies/headers (`ytm_auth`) and ListenBrainz tokens (`listenbrainz_token`) are stored in your desktop Secret Service keyring (**GNOME Keyring** or **KWallet** via `libsecret` / `Secret-1`, schema `io.github.cadence_music.Cadence`).
-  - Falls back to `$XDG_CONFIG_HOME/cadence/credentials.json` (`0600` file inside a `0700` directory) **only** when no Secret Service daemon is running.
-- **Ephemeral `yt-dlp` Cookie Files:**
-  - Created only for the duration of a `yt-dlp` stream resolution or download inside `$XDG_RUNTIME_DIR/cadence` (`0700`), written as randomized `0600` files, unlinked immediately in `finally:`, and cleaned up on process exit.
-- **Secret Redaction in Logs:**
-  - `SecretRedactingFilter` on the `"cadence"` logger (including exception tracebacks) and a silent `yt-dlp` logger ensure cookies, `Authorization`, `SAPISIDHASH`, and ListenBrainz tokens are never written to logs.
+## Keyboard Shortcuts
 
-## Outbound Network Endpoints & Privacy Defaults
+| Shortcut | Action |
+|---|---|
+| `Ctrl+K` / `Ctrl+F` | Search Music |
+| `Alt+Left` / `Alt+Right` | Go Back / Go Forward |
+| `F9` | Toggle Navigation Sidebar |
+| `Ctrl+N` | Expand / Collapse Now Playing |
+| `F11` | Toggle Fullscreen |
+| `Escape` | Exit Fullscreen / Close Now Playing |
+| `Space` | Play / Pause |
+| `Ctrl+,` | Open Preferences |
+| `Ctrl+?` | Keyboard Shortcuts |
+| `Ctrl+Q` | Quit Cadence |
 
-| Endpoint | Purpose | Default State | What Leaves Your Machine |
-|---|---|---|---|
-| `music.youtube.com` / `youtubei.googleapis.com` | Catalog browsing, search, library management, fallback lyrics, and playback history sync | Catalog active when browsing; `sync-ytm-history` is **ON** by default (toggleable in Preferences) | Search queries, browse/mutation requests, session cookies (`SAPISIDHASH`) when signed in, and played video IDs when `sync-ytm-history` is enabled |
-| `*.googlevideo.com` / `youtube.com` | Audio stream resolution & offline downloads (`yt-dlp` / GStreamer) | Active when playing or downloading non-cached tracks | Video ID stream requests and ephemeral session cookies (when signed in) |
-| `lh3.googleusercontent.com` / `i.ytimg.com` | Album, track, playlist, and artist artwork thumbnails | Active when displaying uncached artwork | Thumbnail image URL requests (cached locally in `$XDG_CACHE_HOME/cadence/artwork`) |
-| `lrclib.net` | Time-synced LRC lyrics (`GET /api/get`) | **OFF by default** (opt-in via `lrclib-enabled`) | Track title, artist, album, and duration — **zero** HTTP requests made when disabled |
-| `api.listenbrainz.org` | Playing-now & listen scrobbling (`POST /1/submit-listens`) | **OFF by default** (opt-in via `listenbrainz-enabled`) | Track metadata, timestamps, and your ListenBrainz token — **zero** HTTP requests or local pending scrobbles created when disabled |
+---
 
 ## Installation (GNOME & Non-GNOME Desktops)
 
-### 1. Install System Dependencies
+Cadence runs natively on **GNOME**, **KDE Plasma**, **Hyprland**, **Sway**, **XFCE**, **Cinnamon**, and **COSMIC** on both Wayland and X11.
 
-Cadence runs on **any Linux desktop environment** (GNOME, KDE Plasma, Hyprland, Sway, XFCE, Cinnamon, COSMIC) as long as GTK4, Libadwaita, GStreamer, and PyGObject are installed:
+### 1. Install System Dependencies
 
 **Fedora:**
 ```bash
@@ -94,61 +117,28 @@ sudo zypper install \
   nodejs desktop-file-utils
 ```
 
-> **Non-GNOME Desktop Notes (KDE Plasma, Hyprland, Sway, XFCE):**
-> - **Keyring:** KDE Plasma's KWallet (with Secret Service API enabled) and `gnome-keyring-daemon` work out of the box. On minimal window managers (Hyprland/Sway) without a Secret Service daemon, Cadence automatically falls back to a `0600` local file in `~/.config/cadence/credentials.json`.
-> - **Media Controls:** MPRIS2 works seamlessly with KDE's Media Player widget, Waybar/Polybar, and `playerctl`.
-> - **Wayland / X11:** Both Wayland and X11 are supported natively by GTK4.
-
 ### 2. Install to Your App Menu (Recommended, No Root Required)
 
 ```bash
-git clone https://github.com/<your-username>/cadence.git
+git clone https://github.com/aayush010904/cadence.git
 cd cadence
 ./scripts/install-user.sh
 ```
 
-This sets up `.venv`, compiles GResources and GSettings schemas, installs `~/.local/bin/cadence`, and registers the **Cadence icon and desktop entry** in `~/.local/share/applications` so Cadence appears in your App Menu / Launcher immediately.
+This creates `.venv`, compiles GResources and GSettings schemas, installs `~/.local/bin/cadence`, and registers the desktop entry and icon so Cadence appears in your App Launcher immediately.
 
-To uninstall from your user menu later (preserving your downloaded music):
+To uninstall later (preserving your downloaded music):
 ```bash
 ./scripts/uninstall-user.sh
 ```
 
-### 3. Run Without Installing (Development Mode)
+### 3. Run in Development Mode
 
 ```bash
 ./scripts/dev-run.sh
 ```
 
-## Authentication Guide
-
-1. **Default Browser Sign-In (Recommended):**
-   - Click **Sign in with YouTube Music** in Cadence to open `music.youtube.com` in your default browser (Firefox, Zen, LibreWolf, Chrome, Brave, etc.).
-   - Sign in with your Google account, then return to Cadence and click **I'm Signed In — Connect Account**.
-   - Firefox-based browsers are read via a `0700` copy-on-read snapshot so open browser SQLite locks never block import.
-2. **Specific Browser / Manual Import:**
-   - Expand **Other Sign-In Options** to pick a specific browser profile, paste request/Cookie headers, or import a Netscape `cookies.txt` file.
-3. **Guest Mode:**
-   - Choose **Browse Without Signing In** to explore public Home shelves, Explore charts, and Search without credentials.
-
-## Testing & Verification
-
-### Automated Test Suite (Headless)
-
-```bash
-.venv/bin/pytest tests/ -v
-```
-
-### Meson Build & Metadata Validation
-
-```bash
-meson setup build --wipe && meson compile -C build
-meson test -C build --verbose
-```
-
-### Flatpak Build
-
-A Flathub-ready manifest is provided at `build-aux/flatpak/io.github.cadence_music.Cadence.json` targeting `org.gnome.Platform` / `org.gnome.Sdk` `48` with bundled `quickjs`:
+### 4. Flatpak Build
 
 ```bash
 flatpak-builder --user --install --force-clean \
@@ -156,10 +146,42 @@ flatpak-builder --user --install --force-clean \
 flatpak run io.github.cadence_music.Cadence
 ```
 
-## Contributing
+---
 
-Contributions, bug reports, and testing on non-GNOME desktops are very welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for development setup, architecture rules, privacy invariants, and pull request guidelines.
+## Privacy & Security
 
-## License
+- **Zero Telemetry:** No analytics, crash reporting, update pings, or background tracking.
+- **Hardened XDG Permissions:** All Cadence directories (`$XDG_DATA_HOME/cadence`, `$XDG_CACHE_HOME/cadence`, `$XDG_CONFIG_HOME/cadence`) use mode `0700`; all data files, downloads, and ephemeral cookie files enforce mode `0600`.
+- **Keyring Storage:** Credentials are stored in **GNOME Keyring** / **KWallet** (`libsecret`, schema `io.github.cadence_music.Cadence`), falling back to a `0600` local file only if no Secret Service daemon is available.
+- **Log Secret Redaction:** Cookies, `Authorization`, `SAPISIDHASH`, and ListenBrainz tokens are automatically redacted from logs.
+
+| Outbound Endpoint | Purpose | Default State |
+|---|---|---|
+| `music.youtube.com` | Catalog browsing, search, library, fallback lyrics, history sync | Active (`sync-ytm-history` toggleable in Preferences) |
+| `*.googlevideo.com` / `youtube.com` | Audio stream resolution & offline downloads | Active during playback / downloads |
+| `lh3.googleusercontent.com` / `i.ytimg.com` | Album, track, and avatar artwork | Active (cached locally) |
+| `lrclib.net` | Time-synced LRC lyrics | **OFF by default** (opt-in) |
+| `api.listenbrainz.org` | Listen scrobbling | **OFF by default** (opt-in) |
+
+---
+
+## Testing & Verification
+
+```bash
+# Headless unit & UI smoke tests
+.venv/bin/pytest tests/ -v
+
+# Meson build & desktop/metainfo validation
+meson setup build --wipe && meson compile -C build
+meson test -C build --verbose
+```
+
+---
+
+## Author & License
+
+Created by **Aayush Chauhan** — [github.com/aayush010904/cadence](https://github.com/aayush010904/cadence).
+
+Contributions and bug reports are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 Cadence is licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`). See [LICENSE](LICENSE).

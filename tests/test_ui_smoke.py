@@ -19,11 +19,15 @@ UI_MODULES = [
     "cadence.__main__",
     "cadence.ui.window",
     "cadence.ui.player_bar",
+    "cadence.ui.now_playing",
+    "cadence.ui.profile_button",
+    "cadence.ui.errors",
     "cadence.ui.queue_lyrics_pane",
     "cadence.ui.views.home",
     "cadence.ui.views.search",
     "cadence.ui.views.library",
     "cadence.ui.views.detail",
+    "cadence.ui.dialogs.app_dialogs",
     "cadence.ui.dialogs.onboarding",
     "cadence.ui.dialogs.preferences",
     "cadence.ui.dialogs.playlist_dialog",
@@ -121,7 +125,7 @@ def test_window_and_dialogs_smoke_when_display_available(
             worker_pool=app._worker_pool,
             on_authenticated=lambda _c: None,
         )
-        assert onboard.get_title() == "Connect YouTube Music"
+        assert onboard.get_title() == "Sign in to YouTube Music"
 
         pl_dlg = PlaylistFormDialog(on_submit=lambda _t, _d, _p: None)
         assert pl_dlg.get_title() == "New Playlist"
@@ -172,3 +176,43 @@ def test_do_shutdown_shuts_down_worker_pool_before_closing_storage(
     assert events.index("player.shutdown") < events.index("worker_pool.shutdown(wait=True)")
     assert events.index("worker_pool.shutdown(wait=True)") < events.index("storage.close")
     assert events.index("storage.close") < events.index("adw.do_shutdown")
+
+
+def test_friendly_error_message_hides_technical_jargon() -> None:
+    from cadence.core.ytm_client import AuthExpiredError, NetworkOfflineError
+    from cadence.ui.errors import friendly_error_message
+
+    offline_msg = friendly_error_message(NetworkOfflineError("ConnectionError: [Errno -2]"))
+    assert "offline" in offline_msg.lower()
+    assert "Errno" not in offline_msg
+
+    auth_msg = friendly_error_message(AuthExpiredError("HTTP 401 SAPISID missing"), context="auth")
+    assert "SAPISID" not in auth_msg
+    assert "401" not in auth_msg
+
+    generic_msg = friendly_error_message(RuntimeError("KeyError: 'videoRenderer'"), context="search")
+    assert "KeyError" not in generic_msg
+    assert "videoRenderer" not in generic_msg
+
+
+def test_compiled_gschema_contains_all_xml_keys() -> None:
+    import xml.etree.ElementTree as ET
+    from gi.repository import Gio
+
+    root_dir = Path(__file__).resolve().parent.parent
+    compiled = root_dir / "build" / "data" / "gschemas.compiled"
+    if not compiled.is_file():
+        pytest.skip("build/data/gschemas.compiled not built")
+
+    xml_path = root_dir / "data" / "io.github.cadence_music.Cadence.gschema.xml"
+    tree = ET.parse(xml_path)
+    expected_keys = {el.attrib["name"] for el in tree.findall(".//key")}
+    assert expected_keys
+
+    src = Gio.SettingsSchemaSource.new_from_directory(
+        str(compiled.parent), Gio.SettingsSchemaSource.get_default(), False
+    )
+    schema = src.lookup("io.github.cadence_music.Cadence", True)
+    assert schema is not None
+    for key in expected_keys:
+        assert schema.has_key(key), f"Compiled GSchema missing key: {key}"

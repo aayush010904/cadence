@@ -9,7 +9,7 @@ from typing import Any, Callable
 
 import requests
 from ytmusicapi import YTMusic
-from ytmusicapi.exceptions import YTMusicError, YTMusicUserError
+from ytmusicapi.exceptions import YTMusicError, YTMusicServerError, YTMusicUserError
 
 from cadence.core.auth import (
     REQUIRED_AUTH_COOKIES,
@@ -18,6 +18,7 @@ from cadence.core.auth import (
     build_ytmusicapi_headers,
 )
 from cadence.core.models import (
+    AccountInfo,
     Album,
     Artist,
     LyricLine,
@@ -322,8 +323,11 @@ class YTMClient:
     ) -> None:
         self._factory: Callable[..., Any] = ytmusic_factory or YTMusic
         self._lock = threading.RLock()
+        self._api_lock = threading.RLock()
         self._creds: AuthCredentials | None = None
         self._client: Any = None
+        self._public_client: Any = None
+        self._web_client_context: dict[str, Any] | None = None
         self.update_credentials(creds)
 
     @property
@@ -335,9 +339,34 @@ class YTMClient:
     def update_credentials(self, creds: AuthCredentials | None) -> None:
         """Replace credentials and rebuild the underlying ytmusicapi client."""
         client = self._build_client(creds)
+        web_ctx = self._snapshot_web_context(client)
         with self._lock:
             self._creds = creds
             self._client = client
+            self._web_client_context = web_ctx
+
+    @staticmethod
+    def _snapshot_web_context(client: Any) -> dict[str, Any] | None:
+        ctx = getattr(client, "context", None)
+        if isinstance(ctx, dict) and isinstance(ctx.get("client"), dict):
+            return dict(ctx["client"])
+        return None
+
+    def _ensure_web_client_context(self, client: Any) -> None:
+        ctx = getattr(client, "context", None)
+        if not isinstance(ctx, dict) or not isinstance(ctx.get("client"), dict):
+            return
+        if ctx["client"].get("clientName") == "ANDROID_MUSIC":
+            if self._web_client_context is not None:
+                ctx["client"] = dict(self._web_client_context)
+            else:
+                ctx["client"]["clientName"] = "WEB_REMIX"
+
+    def _get_public_client(self) -> Any:
+        with self._lock:
+            if self._public_client is None:
+                self._public_client = self._factory(None)
+            return self._public_client
 
     def _build_client(self, creds: AuthCredentials | None) -> Any:
         if creds is None:
@@ -370,6 +399,7 @@ class YTMClient:
         fn: Callable[[Any], Any],
         *,
         require_auth: bool = False,
+        restore_web_context: bool = True,
     ) -> Any:
         with self._lock:
             client = self._client
@@ -379,7 +409,14 @@ class YTMClient:
             raise AuthExpiredError(f"Authentication required for {op_name}")
 
         try:
-            return fn(client)
+            with self._api_lock:
+                if restore_web_context:
+                    self._ensure_web_client_context(client)
+                try:
+                    return fn(client)
+                finally:
+                    if restore_web_context:
+                        self._ensure_web_client_context(client)
         except (AuthExpiredError, NetworkOfflineError):
             raise
         except Exception as exc:
@@ -458,9 +495,28 @@ class YTMClient:
 
     def search(self, query: str, filter_type: str | None = None) -> SearchResults:
         """Search the YouTube Music catalog."""
-        raw_results = self._call(
-            "search", lambda c: c.search(query, filter=filter_type)
-        )
+        try:
+            raw_results = self._call(
+                "search", lambda c: c.search(query, filter=filter_type)
+            )
+        except YTMusicServerError as exc:
+            if not self.is_authenticated:
+                raise
+            logger.warning(
+                "Authenticated search failed (%s); falling back to public catalog search",
+                exc,
+            )
+            pub_client = self._get_public_client()
+            try:
+                with self._api_lock:
+                    self._ensure_web_client_context(pub_client)
+                    raw_results = pub_client.search(query, filter=filter_type)
+            except Exception as pub_exc:
+                if _is_network_error(pub_exc):
+                    raise NetworkOfflineError(
+                        f"Network error during search: {type(pub_exc).__name__}"
+                    ) from pub_exc
+                raise
         results = SearchResults()
         fallback = (filter_type or "").lower()
 
@@ -595,23 +651,8 @@ class YTMClient:
             if isinstance(t, dict) and t.get("videoId")
         ]
 
-    def get_lyrics(self, video_id: str) -> Lyrics | None:
-        """Fetch lyrics for a video ID via watch playlist browse ID."""
-        watch = (
-            self._call(
-                "get_watch_playlist",
-                lambda c: c.get_watch_playlist(videoId=video_id),
-            )
-            or {}
-        )
-        browse_id = watch.get("lyrics")
-        if not browse_id:
-            return None
-
-        raw = self._call(
-            "get_lyrics",
-            lambda c: c.get_lyrics(browse_id, timestamps=True),
-        )
+    @staticmethod
+    def _parse_lyrics_response(raw: Any) -> Lyrics | None:
         if not raw or not isinstance(raw, dict):
             return None
 
@@ -641,6 +682,70 @@ class YTMClient:
         if isinstance(text, str) and text:
             return Lyrics(synced_lines=[], plain_text=text, source="ytm")
         return None
+
+    def get_lyrics(self, video_id: str) -> Lyrics | None:
+        """Fetch lyrics for a video ID via watch playlist browse ID."""
+        watch = (
+            self._call(
+                "get_watch_playlist",
+                lambda c: c.get_watch_playlist(videoId=video_id),
+            )
+            or {}
+        )
+        browse_id = watch.get("lyrics")
+        if not browse_id:
+            return None
+
+        parsed: Lyrics | None = None
+        try:
+            raw = self._call(
+                "get_lyrics",
+                lambda c: c.get_lyrics(browse_id, timestamps=True),
+            )
+            parsed = self._parse_lyrics_response(raw)
+        except (AuthExpiredError, NetworkOfflineError):
+            raise
+        except Exception as exc:
+            logger.debug(
+                "Timestamped YTM lyrics failed for %s (%s); trying public/plain fallback",
+                video_id,
+                exc,
+            )
+
+        if parsed is not None and parsed.is_synced:
+            return parsed
+
+        # When signed in with browser cookies, ANDROID_MUSIC timestamps=True can fail or return plain;
+        # try an unauthenticated public client with timestamps=True to recover clickable synced lyrics.
+        if self.is_authenticated:
+            pub_client = self._get_public_client()
+            try:
+                with self._api_lock:
+                    self._ensure_web_client_context(pub_client)
+                    try:
+                        raw_pub = pub_client.get_lyrics(browse_id, timestamps=True)
+                    finally:
+                        self._ensure_web_client_context(pub_client)
+                pub_parsed = self._parse_lyrics_response(raw_pub)
+                if pub_parsed is not None and pub_parsed.is_synced:
+                    return pub_parsed
+                if parsed is None and pub_parsed is not None:
+                    parsed = pub_parsed
+            except Exception as pub_exc:
+                logger.debug(
+                    "Public timestamped YTM lyrics fallback failed for %s: %s",
+                    video_id,
+                    pub_exc,
+                )
+
+        if parsed is not None:
+            return parsed
+
+        raw_plain = self._call(
+            "get_lyrics_plain",
+            lambda c: c.get_lyrics(browse_id, timestamps=False),
+        )
+        return self._parse_lyrics_response(raw_plain)
 
     # ------------------------------------------------------------------
     # Authenticated reads
@@ -731,6 +836,28 @@ class YTMClient:
             for t in raw
             if isinstance(t, dict) and t.get("videoId")
         ]
+
+    def get_account_info(self) -> AccountInfo | None:
+        """Fetch the authenticated user's account name, handle, and avatar URL."""
+        raw = self._call(
+            "get_account_info",
+            lambda c: c.get_account_info(),
+            require_auth=True,
+        )
+        if not isinstance(raw, dict):
+            return None
+        name = str(raw.get("accountName") or "").strip()
+        if not name:
+            return None
+        raw_handle = raw.get("channelHandle")
+        handle = str(raw_handle).strip() if raw_handle else None
+        raw_photo = raw.get("accountPhotoUrl")
+        avatar_url = str(raw_photo).strip() if raw_photo else None
+        return AccountInfo(
+            account_name=name,
+            channel_handle=handle or None,
+            avatar_url=avatar_url or None,
+        )
 
     # ------------------------------------------------------------------
     # Authenticated mutations & history sync

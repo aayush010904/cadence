@@ -80,6 +80,9 @@ class FakeYTMusic:
     def get_library_playlists(self, limit: int | None = 25) -> Any:
         return self._dispatch("get_library_playlists", limit=limit)
 
+    def get_account_info(self) -> Any:
+        return self._dispatch("get_account_info")
+
     def get_library_albums(self, limit: int = 25, **kwargs: Any) -> Any:
         return self._dispatch("get_library_albums", limit=limit, **kwargs)
 
@@ -714,3 +717,105 @@ def test_errors_never_leak_cookies_or_sapisidhash_in_logs() -> None:
     assert "ultra_secret_3p_token" not in logs
     assert "ultra_secret_sid_token" not in logs
     assert "SAPISIDHASH" not in logs
+
+
+def test_get_account_info_authenticated_and_guest() -> None:
+    from cadence.core.models import AccountInfo
+
+    fake = FakeYTMusic()
+    guest = YTMClient(creds=None, ytmusic_factory=lambda _auth=None: fake)
+    with pytest.raises(AuthExpiredError):
+        guest.get_account_info()
+
+    creds = parse_raw_headers("Cookie: SAPISID=test_sapi")
+    fake.responses["get_account_info"] = {
+        "accountName": "Ada Lovelace",
+        "channelHandle": "@ada",
+        "accountPhotoUrl": "https://yt3.ggpht.com/ada.jpg",
+    }
+    auth_client = YTMClient(creds=creds, ytmusic_factory=lambda _auth=None: fake)
+    info = auth_client.get_account_info()
+    assert info == AccountInfo(
+        account_name="Ada Lovelace",
+        channel_handle="@ada",
+        avatar_url="https://yt3.ggpht.com/ada.jpg",
+    )
+
+    fake.responses["get_account_info"] = {"accountName": "No Handle"}
+    info_min = auth_client.get_account_info()
+    assert info_min == AccountInfo(
+        account_name="No Handle",
+        channel_handle=None,
+        avatar_url=None,
+    )
+
+    fake.responses["get_account_info"] = {}
+    assert auth_client.get_account_info() is None
+
+
+def test_get_lyrics_falls_back_to_plain_on_http_400_and_restores_web_context() -> None:
+    creds = parse_raw_headers("Cookie: SAPISID=test_sapi")
+    fake = FakeYTMusic()
+    fake.context = {"client": {"clientName": "WEB_REMIX", "clientVersion": "1.0"}}
+    fake.responses["get_watch_playlist"] = {"lyrics": "MPLYt_abc"}
+
+    def _lyrics_handler(browse_id: str, timestamps: bool | None = False) -> Any:
+        if timestamps:
+            fake.context["client"]["clientName"] = "ANDROID_MUSIC"
+            raise YTMusicServerError("Server returned HTTP 400: Bad Request.")
+        return {"lyrics": "Fallback plain lyrics", "hasTimestamps": False}
+
+    fake.responses["get_lyrics"] = _lyrics_handler
+
+    client = YTMClient(creds=creds, ytmusic_factory=lambda _auth=None: fake)
+    lyrics = client.get_lyrics("vid_400")
+    assert lyrics is not None
+    assert lyrics.plain_text == "Fallback plain lyrics"
+    assert lyrics.is_synced is False
+    assert fake.context["client"]["clientName"] == "WEB_REMIX"
+
+
+def test_search_falls_back_to_public_client_on_http_400() -> None:
+    creds = parse_raw_headers("Cookie: SAPISID=test_sapi")
+    auth_fake = FakeYTMusic()
+    pub_fake = FakeYTMusic()
+    auth_fake.errors["search"] = YTMusicServerError("Server returned HTTP 400: Bad Request.")
+    pub_fake.responses["search"] = [
+        {"resultType": "song", "videoId": "v_pub", "title": "Dhurandhar", "artists": [{"name": "Artist"}]}
+    ]
+
+    def _factory(auth: Any = None) -> FakeYTMusic:
+        return pub_fake if auth is None else auth_fake
+
+    client = YTMClient(creds=creds, ytmusic_factory=_factory)
+    results = client.search("dhuran")
+    assert len(results.songs) == 1
+    assert results.songs[0].video_id == "v_pub"
+    assert results.songs[0].title == "Dhurandhar"
+
+
+def test_get_lyrics_uses_public_timestamped_fallback_for_synced_lyrics() -> None:
+    creds = parse_raw_headers("Cookie: SAPISID=test_sapi")
+    auth_fake = FakeYTMusic()
+    pub_fake = FakeYTMusic()
+
+    auth_fake.responses["get_watch_playlist"] = {"lyrics": "MPLYt_sync"}
+    auth_fake.errors["get_lyrics"] = YTMusicServerError("Server returned HTTP 400: Bad Request.")
+    pub_fake.responses["get_lyrics"] = {
+        "hasTimestamps": True,
+        "lyrics": [
+            {"start_time": 12000, "text": "Synced line one"},
+            {"start_time": 24000, "text": "Synced line two"},
+        ],
+    }
+
+    client = YTMClient(
+        creds=creds,
+        ytmusic_factory=lambda auth=None: pub_fake if auth is None else auth_fake,
+    )
+    lyrics = client.get_lyrics("vid_sync")
+    assert lyrics is not None
+    assert lyrics.is_synced is True
+    assert len(lyrics.synced_lines) == 2
+    assert lyrics.synced_lines[0].time_sec == 12.0
+    assert lyrics.synced_lines[0].text == "Synced line one"

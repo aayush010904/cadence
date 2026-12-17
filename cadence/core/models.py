@@ -162,3 +162,12 @@ class Lyrics:
     def is_synced(self) -> bool:
         """Return True if timestamped lines are available."""
         return bool(self.synced_lines)
+
+
+@dataclass(slots=True)
+class AccountInfo:
+    """Authenticated YouTube Music account summary."""
+
+    account_name: str
+    channel_handle: str | None = None
+    avatar_url: str | None = None

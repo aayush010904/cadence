@@ -262,6 +262,25 @@ def test_theme_manager_live_display_provider() -> None:
     assert manager._provider is not None
 
 
+def test_theme_manager_preserves_system_accent_when_no_palette_or_disabled() -> None:
+    loaded: list[str] = []
+
+    class _FakeProvider:
+        def load_from_string(self, css: str) -> None:
+            loaded.append(css)
+
+    settings = _FakeSettings(theme_mode="system", dynamic_accent=True)
+    manager = ThemeManager(settings=settings)  # type: ignore[arg-type]
+    manager._provider = _FakeProvider()  # type: ignore[assignment]
+
+    manager.apply_palette(None)
+    assert loaded[-1] == ""
+
+    settings.dynamic_accent = False
+    manager.apply_palette(DEFAULT_PALETTE)
+    assert loaded[-1] == ""
+
+
 def test_artwork_cache_permissions_and_coalescing(tmp_path: Path) -> None:
     old_umask = os.umask(0o022)
     pool = WorkerPool(max_workers=2, dispatcher=lambda fn: fn())

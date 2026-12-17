@@ -16,6 +16,7 @@ from cadence.core.auth import KEY_LISTENBRAINZ_TOKEN, CredentialStore
 from cadence.core.storage import Storage
 from cadence.core.workers import WorkerPool
 from cadence.core.ytm_client import YTMClient
+from cadence.ui.errors import friendly_error_message
 
 logger = logging.getLogger("cadence.ui.preferences")
 
@@ -118,12 +119,27 @@ class PreferencesDialog(Adw.PreferencesDialog):
         backdrop_row = Adw.SwitchRow()
         backdrop_row.set_title("Blurred Lyrics Backdrop")
         backdrop_row.set_subtitle(
-            "Display an ambient blurred artwork backdrop behind synced lyrics"
+            "Show a soft blurred album cover behind lyrics and Now Playing"
         )
         self._settings.bind(
             "blurred-backdrop", backdrop_row, "active", Gio.SettingsBindFlags.DEFAULT
         )
         group.add(backdrop_row)
+
+        autoscroll_row = Adw.SwitchRow()
+        autoscroll_row.set_title("Auto-Scroll Synced Lyrics")
+        autoscroll_row.set_subtitle(
+            "Follow the active line automatically while reading synced lyrics"
+        )
+        schema = self._settings.get_property("settings-schema")
+        if schema is None or schema.has_key("lyrics-auto-scroll"):
+            self._settings.bind(
+                "lyrics-auto-scroll", autoscroll_row, "active", Gio.SettingsBindFlags.DEFAULT
+            )
+        else:
+            autoscroll_row.set_active(True)
+            autoscroll_row.set_sensitive(False)
+        group.add(autoscroll_row)
 
         page.add(group)
         self.add(page)
@@ -194,9 +210,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
         group.add(auto_cache_row)
 
         limit_row = Adw.SpinRow.new_with_range(128, 32768, 128)
-        limit_row.set_title("Auto-Cache Limit (MiB)")
+        limit_row.set_title("Auto-Cache Limit (MB)")
         limit_row.set_subtitle(
-            "Least recently played cached tracks are evicted above this limit"
+            "Older cached songs are cleared automatically when the limit is reached"
         )
         limit_row.set_value(float(self._settings.get_int("auto-cache-limit-mb")))
         limit_row.connect(
@@ -238,24 +254,42 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self._worker_pool.submit(_compute, on_success=_apply)
 
     def _on_clear_cache_clicked(self, _btn: Gtk.Button) -> None:
-        protected = (
-            frozenset(self._protected_ids_provider())
-            if self._protected_ids_provider is not None
-            else frozenset()
+        alert = Adw.AlertDialog()
+        alert.set_heading("Clear Cached Songs?")
+        alert.set_body(
+            "This removes automatically cached songs to free up disk space. "
+            "Songs you explicitly downloaded for offline listening will be kept."
         )
+        alert.add_response("cancel", "Cancel")
+        alert.add_response("clear", "Clear Cache")
+        alert.set_response_appearance("clear", Adw.ResponseAppearance.DESTRUCTIVE)
+        alert.set_default_response("cancel")
+        alert.set_close_response("cancel")
 
-        def _clear() -> int:
-            return self._storage.clear_auto_cache(protected_video_ids=protected)
-
-        def _done(evicted: int) -> None:
-            self._refresh_storage_summary()
-            if self._on_cache_cleared is not None:
-                self._on_cache_cleared()
-            self.add_toast(
-                Adw.Toast.new(f"Cleared {evicted} auto-cached track(s)")
+        def _on_response(_dlg: Adw.AlertDialog, response: str) -> None:
+            if response != "clear":
+                return
+            protected = (
+                frozenset(self._protected_ids_provider())
+                if self._protected_ids_provider is not None
+                else frozenset()
             )
 
-        self._worker_pool.submit(_clear, on_success=_done)
+            def _clear() -> int:
+                return self._storage.clear_auto_cache(protected_video_ids=protected)
+
+            def _done(evicted: int) -> None:
+                self._refresh_storage_summary()
+                if self._on_cache_cleared is not None:
+                    self._on_cache_cleared()
+                self.add_toast(
+                    Adw.Toast.new(f"Cleared {evicted} cached song(s)")
+                )
+
+            self._worker_pool.submit(_clear, on_success=_done)
+
+        alert.connect("response", _on_response)
+        alert.present(self)
 
     def _build_privacy_page(self) -> None:
         page = Adw.PreferencesPage()
@@ -272,8 +306,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         ytm_history_row = Adw.SwitchRow()
         ytm_history_row.set_title("Sync Playback History to YouTube Music")
         ytm_history_row.set_subtitle(
-            "On by default: reports played video IDs to music.youtube.com when signed in "
-            "so your YTM History and Radio stay in sync."
+            "On by default: keeps your YouTube Music History and Radio stations up to date when signed in."
         )
         self._settings.bind(
             "sync-ytm-history", ytm_history_row, "active", Gio.SettingsBindFlags.DEFAULT
@@ -283,8 +316,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         lrclib_row = Adw.SwitchRow()
         lrclib_row.set_title("Fetch Synced Lyrics from LRCLIB")
         lrclib_row.set_subtitle(
-            "Opt-in (off by default): sends track title, artist, album, and duration "
-            "to lrclib.net to fetch time-synced lyrics. When off, zero requests are sent to lrclib.net."
+            "Off by default: looks up time-synced lyrics on lrclib.net using song title and artist."
         )
         self._settings.bind(
             "lrclib-enabled", lrclib_row, "active", Gio.SettingsBindFlags.DEFAULT
@@ -294,8 +326,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         lb_row = Adw.SwitchRow()
         lb_row.set_title("Scrobble Listens to ListenBrainz")
         lb_row.set_subtitle(
-            "Opt-in (off by default): sends track metadata and timestamps to "
-            "api.listenbrainz.org using your token. When off, zero requests or local scrobble queues are created."
+            "Off by default: sends what you listen to to ListenBrainz using your personal token."
         )
         self._settings.bind(
             "listenbrainz-enabled", lb_row, "active", Gio.SettingsBindFlags.DEFAULT
@@ -304,9 +335,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
         page.add(privacy_group)
 
         lb_group = Adw.PreferencesGroup()
-        lb_group.set_title("ListenBrainz Credentials")
+        lb_group.set_title("ListenBrainz Account")
         lb_group.set_description(
-            "Stored securely in GNOME Keyring (or 0600 fallback file if keyring is unavailable)."
+            "Your token is stored securely on your computer."
         )
 
         self._lb_token_row = Adw.PasswordEntryRow()
@@ -344,7 +375,9 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self._worker_pool.submit(
             _save,
             on_success=_done,
-            on_error=lambda exc: self.add_toast(Adw.Toast.new(f"Failed to save token: {exc}")),
+            on_error=lambda exc: self.add_toast(
+                Adw.Toast.new(friendly_error_message(exc, context="token"))
+            ),
         )
 
     def _build_account_page(self) -> None:
@@ -360,11 +393,11 @@ class PreferencesDialog(Adw.PreferencesDialog):
         group.add(self._account_status_row)
 
         reimport_row = Adw.ActionRow()
-        reimport_row.set_title("Connect / Re-import Browser Cookies")
+        reimport_row.set_title("Sign In / Switch Account")
         reimport_row.set_subtitle(
-            "Import fresh cookies from Firefox/Chrome or paste headers"
+            "Connect or update your YouTube Music session via your browser"
         )
-        reimport_btn = Gtk.Button(label="Import Cookies…")
+        reimport_btn = Gtk.Button(label="Sign In…")
         reimport_btn.add_css_class("suggested-action")
         reimport_btn.set_valign(Gtk.Align.CENTER)
         reimport_btn.connect("clicked", self._on_reimport_clicked)
@@ -375,7 +408,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self._sign_out_row = Adw.ActionRow()
         self._sign_out_row.set_title("Sign Out")
         self._sign_out_row.set_subtitle(
-            "Remove saved YouTube Music credentials (keeps local downloads)"
+            "Disconnect your account (keeps downloaded songs)"
         )
         sign_out_btn = Gtk.Button(label="Sign Out")
         sign_out_btn.add_css_class("destructive-action")
@@ -402,6 +435,23 @@ class PreferencesDialog(Adw.PreferencesDialog):
         self._on_open_onboarding()
 
     def _on_sign_out_clicked(self, _btn: Gtk.Button) -> None:
-        self._on_sign_out()
-        self._sync_account_ui()
-        self.add_toast(Adw.Toast.new("Signed out of YouTube Music"))
+        alert = Adw.AlertDialog()
+        alert.set_heading("Sign out of YouTube Music?")
+        alert.set_body(
+            "You'll switch back to guest browsing. Your downloaded songs will stay on this computer."
+        )
+        alert.add_response("cancel", "Cancel")
+        alert.add_response("signout", "Sign Out")
+        alert.set_response_appearance("signout", Adw.ResponseAppearance.DESTRUCTIVE)
+        alert.set_default_response("cancel")
+        alert.set_close_response("cancel")
+
+        def _on_response(_dlg: Adw.AlertDialog, response: str) -> None:
+            if response != "signout":
+                return
+            self._on_sign_out()
+            self._sync_account_ui()
+            self.add_toast(Adw.Toast.new("Signed out of YouTube Music"))
+
+        alert.connect("response", _on_response)
+        alert.present(self)

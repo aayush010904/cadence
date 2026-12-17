@@ -20,6 +20,7 @@ from cadence.core.ytm_client import AuthExpiredError, NetworkOfflineError, YTMCl
 from cadence.ui.artwork import ArtworkCache
 from cadence.ui.dialogs.playlist_dialog import PlaylistFormDialog
 from cadence.ui.dialogs.preferences import _format_bytes
+from cadence.ui.errors import friendly_error_message
 from cadence.ui.views.detail import make_media_card, make_track_row
 
 
@@ -69,8 +70,15 @@ class LibraryView(Gtk.Box):
         self._loading = False
         self._generation = 0
 
+        self._view_stack = Gtk.Stack()
+        self._view_stack.set_vhomogeneous(False)
+        self._view_stack.set_hhomogeneous(False)
+        self._view_stack.set_vexpand(True)
+
         scroll = Gtk.ScrolledWindow()
         scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        scroll.set_propagate_natural_height(False)
+        scroll.set_propagate_natural_width(False)
         scroll.set_vexpand(True)
 
         clamp = Adw.Clamp()
@@ -83,7 +91,13 @@ class LibraryView(Gtk.Box):
         self._content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         clamp.set_child(self._content_box)
         scroll.set_child(clamp)
-        self.append(scroll)
+        self._view_stack.add_named(scroll, "content")
+
+        self._status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self._status_box.set_vexpand(True)
+        self._view_stack.add_named(self._status_box, "status")
+
+        self.append(self._view_stack)
 
     def ensure_loaded(self) -> None:
         if self._section == "downloads":
@@ -139,23 +153,27 @@ class LibraryView(Gtk.Box):
         self._worker_pool.submit(_fetch, on_success=_done, on_error=_err)
 
     def _clear(self) -> None:
-        while True:
-            child = self._content_box.get_first_child()
-            if child is None:
-                break
-            self._content_box.remove(child)
+        for box in (self._content_box, self._status_box):
+            while True:
+                child = box.get_first_child()
+                if child is None:
+                    break
+                box.remove(child)
 
     def _show_loading(self) -> None:
         self._clear()
+        self._view_stack.set_visible_child_name("status")
         spinner = Gtk.Spinner()
         spinner.set_spinning(True)
         spinner.set_size_request(32, 32)
         spinner.set_halign(Gtk.Align.CENTER)
-        spinner.set_margin_top(48)
-        self._content_box.append(spinner)
+        spinner.set_valign(Gtk.Align.CENTER)
+        spinner.set_vexpand(True)
+        self._status_box.append(spinner)
 
     def _show_sign_in_required(self) -> None:
         self._clear()
+        self._view_stack.set_visible_child_name("status")
         status = Adw.StatusPage()
         status.set_icon_name("avatar-default-symbolic")
         status.set_title("Sign In Required")
@@ -168,7 +186,7 @@ class LibraryView(Gtk.Box):
         btn.set_halign(Gtk.Align.CENTER)
         btn.connect("clicked", lambda _b: self._on_open_onboarding())
         status.set_child(btn)
-        self._content_box.append(status)
+        self._status_box.append(status)
 
     def _build_section_header(
         self, title: str, extra_widgets: list[Gtk.Widget] | None = None
@@ -215,6 +233,7 @@ class LibraryView(Gtk.Box):
         cache_bytes: int,
     ) -> None:
         self._clear()
+        self._view_stack.set_visible_child_name("content")
         play_all_btn = Gtk.Button(label="Play All")
         play_all_btn.add_css_class("suggested-action")
         play_all_btn.add_css_class("pill")
@@ -231,7 +250,7 @@ class LibraryView(Gtk.Box):
             )
         )
         summary_lbl.set_xalign(0.0)
-        summary_lbl.add_css_class("dim-label")
+        summary_lbl.add_css_class("dimmed")
         self._content_box.append(summary_lbl)
 
         if playlists:
@@ -276,6 +295,7 @@ class LibraryView(Gtk.Box):
 
     def _render_data(self, data: Any) -> None:
         self._clear()
+        self._view_stack.set_visible_child_name("content")
 
         if self._section == "liked":
             pl: Playlist = data
@@ -416,7 +436,7 @@ class LibraryView(Gtk.Box):
                 if isinstance(exc, AuthExpiredError):
                     self._on_auth_expired()
                 else:
-                    self._on_toast(f"Failed to create playlist: {exc}")
+                    self._on_toast(friendly_error_message(exc, context="playlist"))
 
             self._worker_pool.submit(
                 self._ytm_client.create_playlist,
@@ -433,6 +453,7 @@ class LibraryView(Gtk.Box):
 
     def _render_error(self, exc: Exception) -> None:
         self._clear()
+        self._view_stack.set_visible_child_name("status")
         status = Adw.StatusPage()
         if isinstance(exc, NetworkOfflineError):
             self._on_network_offline()
@@ -461,10 +482,11 @@ class LibraryView(Gtk.Box):
         else:
             status.set_icon_name("dialog-error-symbolic")
             status.set_title("Could Not Load Library")
-            status.set_description(str(exc))
+            status.set_description(friendly_error_message(exc, context="library"))
             retry = Gtk.Button(label="Retry")
             retry.add_css_class("pill")
+            retry.add_css_class("suggested-action")
             retry.set_halign(Gtk.Align.CENTER)
             retry.connect("clicked", lambda _b: self.refresh())
             status.set_child(retry)
-        self._content_box.append(status)
+        self._status_box.append(status)

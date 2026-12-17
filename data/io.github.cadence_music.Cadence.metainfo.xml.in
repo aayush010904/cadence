@@ -17,16 +17,17 @@
 
   <launchable type="desktop-id">@APP_ID@.desktop</launchable>
 
-  <url type="homepage">https://github.com/cadence-music/cadence</url>
+  <url type="homepage">https://github.com/aayush010904/cadence</url>
+  <url type="bugtracker">https://github.com/aayush010904/cadence/issues</url>
 
-  <developer id="io.github.cadence_music">
-    <name>Cadence Contributors</name>
+  <developer id="io.github.aayush010904">
+    <name>Aayush Chauhan</name>
   </developer>
 
   <releases>
-    <release version="0.1.0" date="2026-12-14">
+    <release version="0.1.0" date="2026-12-17">
       <description>
-        <p>Initial release of Cadence.</p>
+        <p>Initial release of Cadence with native Libadwaita UI, synced lyrics, gapless playback, MPRIS2, and offline downloads.</p>
       </description>
     </release>
   </releases>

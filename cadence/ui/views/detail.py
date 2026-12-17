@@ -23,6 +23,7 @@ from cadence.core.workers import WorkerPool
 from cadence.core.ytm_client import AuthExpiredError, NetworkOfflineError, YTMClient
 from cadence.ui.artwork import ArtworkCache
 from cadence.ui.dialogs.playlist_dialog import AddToPlaylistDialog, PlaylistFormDialog
+from cadence.ui.errors import friendly_error_message
 from cadence.ui.player_bar import format_duration
 
 logger = logging.getLogger("cadence.ui.detail")
@@ -88,7 +89,7 @@ def make_art_box(
 
     placeholder = Gtk.Image.new_from_icon_name(icon_name)
     placeholder.set_pixel_size(max(18, size // 3))
-    placeholder.add_css_class("dim-label")
+    placeholder.add_css_class("dimmed")
     stack.add_named(placeholder, "placeholder")
 
     picture = Gtk.Picture()
@@ -163,25 +164,21 @@ def make_media_card(
     # Clicking the card/cover opens (or plays for Track)
     click = Gtk.GestureClick()
     click.connect("released", lambda _g, _n, _x, _y, obj=item: on_open(obj))
-    art_box.add_controller(click)
+    card.add_controller(click)
     card.append(overlay)
 
-    title_btn = Gtk.Button()
-    title_btn.add_css_class("flat")
     title_lbl = Gtk.Label(label=title_text)
     title_lbl.set_xalign(0.0)
     title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
     title_lbl.set_max_width_chars(18)
     title_lbl.add_css_class("heading")
-    title_btn.set_child(title_lbl)
-    title_btn.connect("clicked", lambda _b, obj=item: on_open(obj))
-    card.append(title_btn)
+    card.append(title_lbl)
 
     sub_lbl = Gtk.Label(label=subtitle_text)
     sub_lbl.set_xalign(0.0)
     sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
     sub_lbl.set_max_width_chars(20)
-    sub_lbl.add_css_class("dim-label")
+    sub_lbl.add_css_class("dimmed")
     sub_lbl.add_css_class("caption")
     card.append(sub_lbl)
 
@@ -229,7 +226,7 @@ def make_track_row(
 
     if index is not None:
         idx_lbl = Gtk.Label(label=str(index + 1))
-        idx_lbl.add_css_class("dim-label")
+        idx_lbl.add_css_class("dimmed")
         idx_lbl.add_css_class("numeric")
         idx_lbl.set_size_request(26, -1)
         hbox.append(idx_lbl)
@@ -253,7 +250,7 @@ def make_track_row(
     sub_lbl = Gtk.Label(label=" • ".join(sub_parts))
     sub_lbl.set_xalign(0.0)
     sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-    sub_lbl.add_css_class("dim-label")
+    sub_lbl.add_css_class("dimmed")
     sub_lbl.add_css_class("caption")
     meta_box.append(sub_lbl)
     hbox.append(meta_box)
@@ -270,7 +267,7 @@ def make_track_row(
     dur_lbl = Gtk.Label(
         label=format_duration(track.duration_sec) if track.duration_sec > 0 else ""
     )
-    dur_lbl.add_css_class("dim-label")
+    dur_lbl.add_css_class("dimmed")
     dur_lbl.add_css_class("numeric")
     dur_lbl.add_css_class("caption")
     hbox.append(dur_lbl)
@@ -305,7 +302,7 @@ def make_track_row(
             if isinstance(exc, AuthExpiredError) and on_auth_expired is not None:
                 on_auth_expired()
             elif on_toast is not None:
-                on_toast(f"Could not update like: {exc}")
+                on_toast(friendly_error_message(exc, context="like"))
 
         worker_pool.submit(
             ytm_client.rate_song,
@@ -374,7 +371,11 @@ def make_track_row(
             on_error=lambda exc: (
                 on_auth_expired()
                 if isinstance(exc, AuthExpiredError) and on_auth_expired
-                else (on_toast(str(exc)) if on_toast else None)
+                else (
+                    on_toast(friendly_error_message(exc, context="playlist"))
+                    if on_toast
+                    else None
+                )
             ),
         )
         root = row.get_root()
@@ -431,7 +432,7 @@ def make_track_row(
 
             def _err(exc: Exception) -> None:
                 if on_toast is not None:
-                    on_toast(f"Download failed: {exc}")
+                    on_toast(friendly_error_message(exc, context="download"))
 
             worker_pool.submit(_dl, on_success=_done, on_error=_err)
 
@@ -455,7 +456,7 @@ def make_track_row(
             if isinstance(exc, NetworkOfflineError) and on_toast is not None:
                 on_toast("Radio requires an internet connection")
             elif on_toast is not None:
-                on_toast(f"Could not start radio: {exc}")
+                on_toast(friendly_error_message(exc, context="radio"))
 
         worker_pool.submit(_fetch, on_success=_done, on_error=_err)
 
@@ -495,7 +496,11 @@ def make_track_row(
                 on_error=lambda exc: (
                     on_auth_expired()
                     if isinstance(exc, AuthExpiredError) and on_auth_expired
-                    else (on_toast(str(exc)) if on_toast else None)
+                    else (
+                        on_toast(friendly_error_message(exc, context="playlist"))
+                        if on_toast
+                        else None
+                    )
                 ),
             )
 
@@ -550,8 +555,15 @@ class DetailView(Gtk.Box):
         self._current_item: Album | Playlist | Artist | None = None
         self._load_generation = 0
 
+        self._view_stack = Gtk.Stack()
+        self._view_stack.set_vhomogeneous(False)
+        self._view_stack.set_hhomogeneous(False)
+        self._view_stack.set_vexpand(True)
+
         self._scroll = Gtk.ScrolledWindow()
         self._scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self._scroll.set_propagate_natural_height(False)
+        self._scroll.set_propagate_natural_width(False)
         self._scroll.set_vexpand(True)
 
         self._clamp = Adw.Clamp()
@@ -564,33 +576,38 @@ class DetailView(Gtk.Box):
         self._root_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20)
         self._clamp.set_child(self._root_box)
         self._scroll.set_child(self._clamp)
-        self.append(self._scroll)
+        self._view_stack.add_named(self._scroll, "content")
+
+        self._status_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self._status_box.set_vexpand(True)
+        self._view_stack.add_named(self._status_box, "status")
+
+        self.append(self._view_stack)
 
     def _clear_body(self) -> None:
-        while True:
-            child = self._root_box.get_first_child()
-            if child is None:
-                break
-            self._root_box.remove(child)
+        for box in (self._root_box, self._status_box):
+            while True:
+                child = box.get_first_child()
+                if child is None:
+                    break
+                box.remove(child)
 
     def _show_loading(self, title: str) -> None:
         self._clear_body()
-        top_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        back_btn = Gtk.Button.new_from_icon_name("go-previous-symbolic")
-        back_btn.add_css_class("flat")
-        back_btn.connect("clicked", lambda _b: self._on_back())
-        top_bar.append(back_btn)
-        lbl = Gtk.Label(label=title)
-        lbl.add_css_class("title-3")
-        top_bar.append(lbl)
-        self._root_box.append(top_bar)
-
-        spinner = Gtk.Spinner()
-        spinner.set_spinning(True)
+        self._view_stack.set_visible_child_name("status")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_valign(Gtk.Align.CENTER)
+        box.set_halign(Gtk.Align.CENTER)
+        box.set_vexpand(True)
+        spinner = Adw.Spinner() if hasattr(Adw, "Spinner") else Gtk.Spinner()
+        if hasattr(spinner, "set_spinning"):
+            spinner.set_spinning(True)
         spinner.set_size_request(32, 32)
-        spinner.set_halign(Gtk.Align.CENTER)
-        spinner.set_margin_top(36)
-        self._root_box.append(spinner)
+        box.append(spinner)
+        lbl = Gtk.Label(label=f"Loading {title}…")
+        lbl.add_css_class("dimmed")
+        box.append(lbl)
+        self._status_box.append(box)
 
     def show_album(self, album: Album) -> None:
         self._load_generation += 1
@@ -679,12 +696,18 @@ class DetailView(Gtk.Box):
             on_error=_err,
         )
 
+    def _retry_current(self) -> None:
+        item = self._current_item
+        if isinstance(item, Album):
+            self.show_album(item)
+        elif isinstance(item, Playlist):
+            self.show_playlist(item)
+        elif isinstance(item, Artist):
+            self.show_artist(item)
+
     def _render_error(self, exc: Exception) -> None:
         self._clear_body()
-        back_btn = Gtk.Button(label="Back")
-        back_btn.set_halign(Gtk.Align.START)
-        back_btn.connect("clicked", lambda _b: self._on_back())
-        self._root_box.append(back_btn)
+        self._view_stack.set_visible_child_name("status")
 
         status = Adw.StatusPage()
         if isinstance(exc, NetworkOfflineError):
@@ -694,12 +717,18 @@ class DetailView(Gtk.Box):
             status.set_description(
                 "Connect to the internet to load this page, or listen to your Downloads."
             )
+            btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            btn_box.set_halign(Gtk.Align.CENTER)
             dl_btn = Gtk.Button(label="Open Downloads")
             dl_btn.add_css_class("suggested-action")
             dl_btn.add_css_class("pill")
-            dl_btn.set_halign(Gtk.Align.CENTER)
             dl_btn.connect("clicked", lambda _b: self._on_open_downloads())
-            status.set_child(dl_btn)
+            retry_btn = Gtk.Button(label="Retry")
+            retry_btn.add_css_class("pill")
+            retry_btn.connect("clicked", lambda _b: self._retry_current())
+            btn_box.append(dl_btn)
+            btn_box.append(retry_btn)
+            status.set_child(btn_box)
         elif isinstance(exc, AuthExpiredError):
             self._on_auth_expired()
             status.set_icon_name("dialog-password-symbolic")
@@ -707,9 +736,15 @@ class DetailView(Gtk.Box):
             status.set_description("Reconnect your YouTube Music account to view this item.")
         else:
             status.set_icon_name("dialog-error-symbolic")
-            status.set_title("Failed to Load")
-            status.set_description(str(exc))
-        self._root_box.append(status)
+            status.set_title("Couldn't Load Page")
+            status.set_description(friendly_error_message(exc, context="detail"))
+            retry_btn = Gtk.Button(label="Retry")
+            retry_btn.add_css_class("pill")
+            retry_btn.add_css_class("suggested-action")
+            retry_btn.set_halign(Gtk.Align.CENTER)
+            retry_btn.connect("clicked", lambda _b: self._retry_current())
+            status.set_child(retry_btn)
+        self._status_box.append(status)
 
     def _build_header(
         self,
@@ -721,14 +756,6 @@ class DetailView(Gtk.Box):
         icon_name: str,
         actions: list[Gtk.Widget],
     ) -> None:
-        nav_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        back_btn = Gtk.Button(label="Back")
-        back_btn.set_icon_name("go-previous-symbolic")
-        back_btn.add_css_class("flat")
-        back_btn.connect("clicked", lambda _b: self._on_back())
-        nav_row.append(back_btn)
-        self._root_box.append(nav_row)
-
         hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=20)
         hero.set_valign(Gtk.Align.START)
 
@@ -754,7 +781,7 @@ class DetailView(Gtk.Box):
             s_lbl = Gtk.Label(label=subtitle)
             s_lbl.set_xalign(0.0)
             s_lbl.set_wrap(True)
-            s_lbl.add_css_class("dim-label")
+            s_lbl.add_css_class("dimmed")
             info.append(s_lbl)
 
         if description:
@@ -795,11 +822,14 @@ class DetailView(Gtk.Box):
         self._worker_pool.submit(
             _work,
             on_success=lambda n: self._on_toast(f"Downloaded {n} track(s) from {label}"),
-            on_error=lambda exc: self._on_toast(f"Download failed: {exc}"),
+            on_error=lambda exc: self._on_toast(
+                friendly_error_message(exc, context="download")
+            ),
         )
 
     def _render_album(self, album: Album) -> None:
         self._clear_body()
+        self._view_stack.set_visible_child_name("content")
         subtitle_parts = [", ".join(album.artists)] if album.artists else []
         if album.year:
             subtitle_parts.append(album.year)
@@ -859,6 +889,7 @@ class DetailView(Gtk.Box):
 
     def _render_playlist(self, playlist: Playlist) -> None:
         self._clear_body()
+        self._view_stack.set_visible_child_name("content")
         subtitle_parts = []
         if playlist.author:
             subtitle_parts.append(playlist.author)
@@ -900,7 +931,9 @@ class DetailView(Gtk.Box):
                 on_success=lambda n: self._on_toast(
                     f"Playlist '{playlist.title}' ready offline ({n} new track(s))"
                 ),
-                on_error=lambda exc: self._on_toast(f"Playlist download failed: {exc}"),
+                on_error=lambda exc: self._on_toast(
+                    friendly_error_message(exc, context="download")
+                ),
             )
 
         dl_btn.connect("clicked", _download_playlist)
@@ -949,6 +982,7 @@ class DetailView(Gtk.Box):
 
     def _render_artist(self, artist: Artist) -> None:
         self._clear_body()
+        self._view_stack.set_visible_child_name("content")
         play_btn = Gtk.Button(label="Play Top Songs")
         play_btn.add_css_class("suggested-action")
         play_btn.add_css_class("pill")
@@ -1096,7 +1130,7 @@ class DetailView(Gtk.Box):
             self._on_network_offline()
             self._on_toast("Action requires an internet connection")
         else:
-            self._on_toast(str(exc))
+            self._on_toast(friendly_error_message(exc, context="playlist"))
 
     def _open_edit_playlist(self, playlist: Playlist) -> None:
         def _submit(title: str, desc: str, _privacy: str) -> None:

@@ -35,6 +35,7 @@ from cadence.core.stream_resolver import StreamResolver
 from cadence.core.workers import WorkerPool
 from cadence.core.ytm_client import YTMClient
 from cadence.ui.artwork import ArtworkCache
+from cadence.ui.dialogs.app_dialogs import show_about_dialog, show_shortcuts_dialog
 from cadence.ui.dialogs.preferences import PreferencesDialog
 from cadence.ui.theme import ThemeManager
 from cadence.ui.window import CadenceWindow
@@ -289,6 +290,19 @@ class CadenceApplication(Adw.Application):
         self.add_action(prefs_action)
         self.set_accels_for_action("app.preferences", ["<Primary>comma"])
 
+        shortcuts_action = Gio.SimpleAction.new("shortcuts", None)
+        shortcuts_action.connect(
+            "activate", lambda _a, _p: show_shortcuts_dialog(self._window)
+        )
+        self.add_action(shortcuts_action)
+        self.set_accels_for_action("app.shortcuts", ["<Primary>question"])
+
+        about_action = Gio.SimpleAction.new("about", None)
+        about_action.connect(
+            "activate", lambda _a, _p: show_about_dialog(self._window)
+        )
+        self.add_action(about_action)
+
     def _schedule_background_sync(self) -> None:
         if (
             self._worker_pool is None
@@ -355,6 +369,7 @@ class CadenceApplication(Adw.Application):
                 worker_pool=self._worker_pool,
                 settings=self._settings,
                 on_authenticated=self._on_authenticated,
+                on_sign_out=self._on_sign_out,
             )
             self._window.connect("close-request", self._on_window_close_request)
 

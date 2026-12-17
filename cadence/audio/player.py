@@ -408,7 +408,7 @@ class AudioPlayer(GObject.Object):
         self.emit("position-updated", 0.0, self.duration)
 
     def seek(self, seconds: float) -> bool:
-        """Seek to position in seconds."""
+        """Seek to position in seconds, retrying with ACCURATE or deferring until preroll."""
         target = max(0.0, float(seconds))
         dur = self.duration
         if dur > 0.0:
@@ -422,6 +422,14 @@ class AudioPlayer(GObject.Object):
                 seek_ns,
             )
         )
+        if not ok:
+            ok = bool(
+                self._playbin.seek_simple(
+                    Gst.Format.TIME,
+                    Gst.SeekFlags.FLUSH | Gst.SeekFlags.ACCURATE,
+                    seek_ns,
+                )
+            )
         if ok:
             with self._lock:
                 self._pending_seek_sec = None
@@ -429,6 +437,12 @@ class AudioPlayer(GObject.Object):
             self.emit("position-updated", target, dur)
             for listener in list(self._seek_listeners):
                 listener(target)
+        else:
+            with self._lock:
+                self._pending_seek_sec = target
+                self._last_position_sec = target
+            logger.debug("Deferring seek to %.2fs until pipeline is ready", target)
+            self.emit("position-updated", target, dur)
         return ok
 
     def set_volume(self, volume: float) -> None:
@@ -848,7 +862,7 @@ class AudioPlayer(GObject.Object):
         elif msg_type == Gst.MessageType.ASYNC_DONE:
             with self._lock:
                 pending_seek = self._pending_seek_sec
-            if pending_seek is not None and pending_seek > 0.0:
+            if pending_seek is not None and pending_seek >= 0.0:
                 self.seek(pending_seek)
             dur = self.duration
             if dur > 0.0:
@@ -861,7 +875,7 @@ class AudioPlayer(GObject.Object):
             if new_state in (Gst.State.PAUSED, Gst.State.PLAYING):
                 with self._lock:
                     pending_seek = self._pending_seek_sec
-                if pending_seek is not None and pending_seek > 0.0:
+                if pending_seek is not None and pending_seek >= 0.0:
                     self.seek(pending_seek)
             if new_state == Gst.State.PLAYING:
                 self._set_state(PlaybackState.PLAYING)

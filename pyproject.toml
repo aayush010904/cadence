@@ -8,6 +8,7 @@ version = "0.1.0"
 description = "Native GNOME / GTK4 YouTube Music desktop client"
 readme = "README.md"
 license = "GPL-3.0-or-later"
+authors = [{name = "Aayush Chauhan"}]
 requires-python = ">=3.11"
 dependencies = [
     "ytmusicapi",
@@ -15,6 +16,11 @@ dependencies = [
     "requests",
     "secretstorage",
 ]
+
+[project.urls]
+Homepage = "https://github.com/aayush010904/cadence"
+Repository = "https://github.com/aayush010904/cadence"
+Issues = "https://github.com/aayush010904/cadence/issues"
 
 [project.optional-dependencies]
 dev = [

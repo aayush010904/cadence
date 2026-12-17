@@ -24,6 +24,7 @@ from cadence.core.auth import (
     parse_raw_headers,
 )
 from cadence.core.workers import WorkerPool
+from cadence.ui.errors import friendly_error_message
 
 logger = logging.getLogger("cadence.ui.onboarding")
 
@@ -81,13 +82,14 @@ class OnboardingDialog(Adw.Dialog):
 
         desc_lbl = Gtk.Label(
             label=(
-                "Sign in through your default browser to access your Liked Songs, "
-                "Playlists, and Premium audio. Your credentials stay 100% local in GNOME Keyring."
+                "1. Open YouTube Music in your browser and sign in.\n"
+                "2. Come back here and click Connect Account.\n\n"
+                "Your login stays private and local on your computer."
             )
         )
         desc_lbl.set_wrap(True)
         desc_lbl.set_justify(Gtk.Justification.CENTER)
-        desc_lbl.add_css_class("dim-label")
+        desc_lbl.add_css_class("dimmed")
         hero.append(desc_lbl)
         body.append(hero)
 
@@ -95,17 +97,17 @@ class OnboardingDialog(Adw.Dialog):
         cta_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         cta_box.set_halign(Gtk.Align.FILL)
 
-        self._signin_btn = Gtk.Button(label="Sign in with YouTube Music")
+        self._signin_btn = Gtk.Button(label="1. Open YouTube Music in Browser")
         self._signin_btn.add_css_class("suggested-action")
         self._signin_btn.add_css_class("pill")
-        self._signin_btn.set_tooltip_text("Opens music.youtube.com in your default browser")
+        self._signin_btn.set_tooltip_text("Opens music.youtube.com in your web browser")
         self._signin_btn.connect("clicked", self._on_open_default_browser)
         cta_box.append(self._signin_btn)
 
-        self._connect_btn = Gtk.Button(label="I'm Signed In — Connect Account")
+        self._connect_btn = Gtk.Button(label="2. I'm Signed In — Connect Account")
         self._connect_btn.add_css_class("pill")
         self._connect_btn.set_tooltip_text(
-            "Automatically imports your YouTube Music session from your default browser"
+            "Connects your YouTube Music session from your browser"
         )
         self._connect_btn.connect("clicked", self._on_auto_connect_clicked)
         cta_box.append(self._connect_btn)
@@ -130,29 +132,45 @@ class OnboardingDialog(Adw.Dialog):
         self._status_box.append(self._status_label)
         body.append(self._status_box)
 
-        # Advanced / Specific Browser & Manual Import (tucked cleanly in expanders)
+        # Advanced Sign-In (tucked cleanly behind a single expander)
         adv_group = Adw.PreferencesGroup()
-        adv_group.set_title("Other Sign-In Options")
+
+        adv_expander = Adw.ExpanderRow()
+        adv_expander.set_title("Advanced Sign-In")
+        adv_expander.set_subtitle("Use a different browser profile or manual sign-in")
 
         self._browsers_expander = Adw.ExpanderRow()
         self._browsers_expander.set_title("Choose a Specific Browser Profile")
-        self._browsers_expander.set_subtitle("Firefox, Zen, LibreWolf, Chrome, Brave, Chromium…")
+        self._browsers_expander.set_subtitle("If you use more than one browser or profile")
         self._browser_rows: list[Gtk.Widget] = []
         loading_row = Adw.ActionRow()
         loading_row.set_title("Scanning installed browsers…")
         self._browser_rows.append(loading_row)
         self._browsers_expander.add_row(loading_row)
-        adv_group.add(self._browsers_expander)
+        adv_expander.add_row(self._browsers_expander)
 
         paste_expander = Adw.ExpanderRow()
-        paste_expander.set_title("Paste Request Headers or Cookie Header")
-        paste_expander.set_subtitle("Fallback for sandboxed browsers")
+        paste_expander.set_title("Manual Header Sign-In")
+        paste_expander.set_subtitle("For sandboxed or unsupported browsers")
 
         paste_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         paste_box.set_margin_top(8)
         paste_box.set_margin_bottom(12)
         paste_box.set_margin_start(12)
         paste_box.set_margin_end(12)
+
+        guide_lbl = Gtk.Label(
+            label=(
+                "1. Open music.youtube.com in your browser and sign in.\n"
+                "2. Open Developer Tools (F12) → Network tab, then click any request to music.youtube.com.\n"
+                "3. Copy the Request Headers (or Cookie header) and paste below."
+            )
+        )
+        guide_lbl.set_wrap(True)
+        guide_lbl.set_xalign(0.0)
+        guide_lbl.add_css_class("caption")
+        guide_lbl.add_css_class("dimmed")
+        paste_box.append(guide_lbl)
 
         text_frame = Gtk.Frame()
         text_scroll = Gtk.ScrolledWindow()
@@ -170,25 +188,26 @@ class OnboardingDialog(Adw.Dialog):
         text_frame.set_child(text_scroll)
         paste_box.append(text_frame)
 
-        paste_btn = Gtk.Button(label="Import Pasted Headers")
+        paste_btn = Gtk.Button(label="Connect Using Headers")
         paste_btn.add_css_class("suggested-action")
         paste_btn.set_halign(Gtk.Align.END)
         paste_btn.connect("clicked", self._on_import_pasted_clicked)
         paste_box.append(paste_btn)
 
         paste_expander.add_row(paste_box)
-        adv_group.add(paste_expander)
+        adv_expander.add_row(paste_expander)
 
         file_row = Adw.ActionRow()
-        file_row.set_title("Import cookies.txt File")
-        file_row.set_subtitle("Select a Netscape-format cookies.txt export")
+        file_row.set_title("Import Session File (cookies.txt)")
+        file_row.set_subtitle("Select an exported Netscape cookies.txt file")
         file_btn = Gtk.Button(label="Choose File…")
         file_btn.set_valign(Gtk.Align.CENTER)
         file_btn.connect("clicked", self._on_choose_file_clicked)
         file_row.add_suffix(file_btn)
         file_row.set_activatable_widget(file_btn)
-        adv_group.add(file_row)
+        adv_expander.add_row(file_row)
 
+        adv_group.add(adv_expander)
         body.append(adv_group)
 
         # Guest browse button
@@ -247,7 +266,11 @@ class OnboardingDialog(Adw.Dialog):
         def _on_error(exc: Exception) -> None:
             self._busy = False
             logger.warning("Auto-connect failed: %s", exc)
-            self._set_status(str(exc), loading=False, error=True)
+            self._set_status(
+                friendly_error_message(exc, context="auth"),
+                loading=False,
+                error=True,
+            )
 
         self._worker_pool.submit(
             auto_import_default_browser,
@@ -326,7 +349,11 @@ class OnboardingDialog(Adw.Dialog):
         def _on_error(exc: Exception) -> None:
             self._busy = False
             logger.warning("Credential import failed (%s): %s", label, exc)
-            self._set_status(str(exc), loading=False, error=True)
+            self._set_status(
+                friendly_error_message(exc, context="auth"),
+                loading=False,
+                error=True,
+            )
 
         self._worker_pool.submit(fn, on_success=_on_success, on_error=_on_error)
 

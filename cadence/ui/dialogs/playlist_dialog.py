@@ -13,6 +13,7 @@ from gi.repository import Adw, Gtk
 from cadence.core.models import Playlist, Track
 from cadence.core.workers import WorkerPool
 from cadence.core.ytm_client import AuthExpiredError, NetworkOfflineError, YTMClient
+from cadence.ui.errors import friendly_error_message
 
 _PRIVACY_OPTIONS: list[tuple[str, str]] = [
     ("PRIVATE", "Private"),
@@ -218,7 +219,7 @@ class AddToPlaylistDialog(Adw.Dialog):
             err_row.set_subtitle("Connect to the internet to modify playlists.")
         else:
             err_row.set_title("Could not load playlists")
-            err_row.set_subtitle(str(exc))
+            err_row.set_subtitle(friendly_error_message(exc, context="playlist"))
         self._list_group.add(err_row)
         self._rows.append(err_row)
 

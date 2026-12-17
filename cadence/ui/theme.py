@@ -302,7 +302,7 @@ def build_dynamic_css(palette: ThemePalette, is_dark: bool, is_oled: bool) -> st
 def _build_oled_only_css() -> str:
     return (
         ":root {\n"
-        "  --cadence-ambient-tint: rgba(28, 113, 216, 0.14);\n"
+        "  --cadence-ambient-tint: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);\n"
         "}\n"
         ".oled-mode {\n"
         "  --window-bg-color: #000000;\n"
@@ -321,7 +321,7 @@ class ThemeManager:
 
     def __init__(self, settings: Gio.Settings | None = None) -> None:
         self._settings = settings
-        self._current_palette: ThemePalette | None = DEFAULT_PALETTE
+        self._current_palette: ThemePalette | None = None
         self._windows: list[weakref.ref[Gtk.Window]] = []
         self._provider: Gtk.CssProvider | None = None
         self._style_manager: Adw.StyleManager | None = None
@@ -416,11 +416,10 @@ class ThemeManager:
         is_dark = self.is_dark_mode()
         is_oled = self.is_oled_mode()
 
-        if not self._is_dynamic_accent_enabled():
+        if not self._is_dynamic_accent_enabled() or palette is None:
             css = _build_oled_only_css() if is_oled else ""
         else:
-            effective = palette if palette is not None else DEFAULT_PALETTE
-            css = build_dynamic_css(effective, is_dark=is_dark, is_oled=is_oled)
+            css = build_dynamic_css(palette, is_dark=is_dark, is_oled=is_oled)
 
         self._provider.load_from_string(css)
 

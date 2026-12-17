@@ -74,6 +74,12 @@
       <description>Opt-in: send track title, artist, album, and duration to lrclib.net to fetch time-synced lyrics.</description>
     </key>
 
+    <key name="lyrics-auto-scroll" type="b">
+      <default>true</default>
+      <summary>Auto-scroll synced lyrics</summary>
+      <description>Automatically follow the currently singing line when time-synced lyrics are shown.</description>
+    </key>
+
     <key name="listenbrainz-enabled" type="b">
       <default>false</default>
       <summary>Scrobble listens to ListenBrainz</summary>

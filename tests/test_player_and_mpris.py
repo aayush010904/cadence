@@ -315,6 +315,52 @@ def test_play_track_resolves_and_applies_user_agent(tmp_path: Path) -> None:
         storage.close()
 
 
+def test_seek_retries_accurate_and_defers_pending_seek_until_async_done(tmp_path: Path) -> None:
+    player, playbin, storage, pool = _make_player(tmp_path)
+    try:
+        t = _make_track("seek_vid", duration=180)
+        player.play_track(t)
+        _wait_until(lambda: player.state == PlaybackState.PLAYING)
+
+        # 1. KEY_UNIT fails, ACCURATE succeeds
+        flags_seen: list[Any] = []
+
+        def _seek_accurate_only(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            flags_seen.append(flags)
+            if flags & Gst.SeekFlags.KEY_UNIT:
+                return False
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_accurate_only  # type: ignore[method-assign]
+        assert player.seek(42.0) is True
+        assert len(flags_seen) == 2
+        assert bool(flags_seen[0] & Gst.SeekFlags.KEY_UNIT)
+        assert bool(flags_seen[1] & Gst.SeekFlags.ACCURATE)
+        assert playbin.position_ns == 42 * Gst.SECOND
+
+        # 2. Both fail (still prerolling) -> deferred to _pending_seek_sec and applied on ASYNC_DONE
+        playbin.seek_simple = lambda fmt, flags, pos_ns: False  # type: ignore[method-assign]
+        assert player.seek(75.0) is False
+        assert player._pending_seek_sec == 75.0
+
+        applied: list[int] = []
+
+        def _seek_now(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            applied.append(pos_ns)
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_now  # type: ignore[method-assign]
+        playbin.bus.emit_message(FakeMessage(Gst.MessageType.ASYNC_DONE))
+        assert applied == [75 * Gst.SECOND]
+        assert player._pending_seek_sec is None
+    finally:
+        player.shutdown()
+        pool.shutdown()
+        storage.close()
+
+
 def test_http_403_retry_reads_position_before_reset_and_caps_at_one(tmp_path: Path) -> None:
     resolver = MagicMock()
     urls = [
@@ -395,6 +441,52 @@ def test_http_403_retry_reads_position_before_reset_and_caps_at_one(tmp_path: Pa
         storage.close()
 
 
+def test_seek_retries_accurate_and_defers_pending_seek_until_async_done(tmp_path: Path) -> None:
+    player, playbin, storage, pool = _make_player(tmp_path)
+    try:
+        t = _make_track("seek_vid", duration=180)
+        player.play_track(t)
+        _wait_until(lambda: player.state == PlaybackState.PLAYING)
+
+        # 1. KEY_UNIT fails, ACCURATE succeeds
+        flags_seen: list[Any] = []
+
+        def _seek_accurate_only(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            flags_seen.append(flags)
+            if flags & Gst.SeekFlags.KEY_UNIT:
+                return False
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_accurate_only  # type: ignore[method-assign]
+        assert player.seek(42.0) is True
+        assert len(flags_seen) == 2
+        assert bool(flags_seen[0] & Gst.SeekFlags.KEY_UNIT)
+        assert bool(flags_seen[1] & Gst.SeekFlags.ACCURATE)
+        assert playbin.position_ns == 42 * Gst.SECOND
+
+        # 2. Both fail (still prerolling) -> deferred to _pending_seek_sec and applied on ASYNC_DONE
+        playbin.seek_simple = lambda fmt, flags, pos_ns: False  # type: ignore[method-assign]
+        assert player.seek(75.0) is False
+        assert player._pending_seek_sec == 75.0
+
+        applied: list[int] = []
+
+        def _seek_now(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            applied.append(pos_ns)
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_now  # type: ignore[method-assign]
+        playbin.bus.emit_message(FakeMessage(Gst.MessageType.ASYNC_DONE))
+        assert applied == [75 * Gst.SECOND]
+        assert player._pending_seek_sec is None
+    finally:
+        player.shutdown()
+        pool.shutdown()
+        storage.close()
+
+
 def test_gapless_prefetch_about_to_finish_and_stream_start(tmp_path: Path) -> None:
     t1 = _make_track("t1", duration=180)
     t2 = _make_track("t2", duration=210)
@@ -434,6 +526,52 @@ def test_gapless_prefetch_about_to_finish_and_stream_start(tmp_path: Path) -> No
         storage.close()
 
 
+def test_seek_retries_accurate_and_defers_pending_seek_until_async_done(tmp_path: Path) -> None:
+    player, playbin, storage, pool = _make_player(tmp_path)
+    try:
+        t = _make_track("seek_vid", duration=180)
+        player.play_track(t)
+        _wait_until(lambda: player.state == PlaybackState.PLAYING)
+
+        # 1. KEY_UNIT fails, ACCURATE succeeds
+        flags_seen: list[Any] = []
+
+        def _seek_accurate_only(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            flags_seen.append(flags)
+            if flags & Gst.SeekFlags.KEY_UNIT:
+                return False
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_accurate_only  # type: ignore[method-assign]
+        assert player.seek(42.0) is True
+        assert len(flags_seen) == 2
+        assert bool(flags_seen[0] & Gst.SeekFlags.KEY_UNIT)
+        assert bool(flags_seen[1] & Gst.SeekFlags.ACCURATE)
+        assert playbin.position_ns == 42 * Gst.SECOND
+
+        # 2. Both fail (still prerolling) -> deferred to _pending_seek_sec and applied on ASYNC_DONE
+        playbin.seek_simple = lambda fmt, flags, pos_ns: False  # type: ignore[method-assign]
+        assert player.seek(75.0) is False
+        assert player._pending_seek_sec == 75.0
+
+        applied: list[int] = []
+
+        def _seek_now(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            applied.append(pos_ns)
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_now  # type: ignore[method-assign]
+        playbin.bus.emit_message(FakeMessage(Gst.MessageType.ASYNC_DONE))
+        assert applied == [75 * Gst.SECOND]
+        assert player._pending_seek_sec is None
+    finally:
+        player.shutdown()
+        pool.shutdown()
+        storage.close()
+
+
 def test_autoplay_extends_queue_with_watch_playlist(tmp_path: Path) -> None:
     seed = _make_track("seed_1")
     rec1 = _make_track("rec_1")
@@ -457,6 +595,52 @@ def test_autoplay_extends_queue_with_watch_playlist(tmp_path: Path) -> None:
         ytm.get_watch_playlist.assert_called_once_with("seed_1")
         assert [t.video_id for t in player.queue.tracks] == ["seed_1", "rec_1", "rec_2"]
         assert queue_changed_count >= 2
+    finally:
+        player.shutdown()
+        pool.shutdown()
+        storage.close()
+
+
+def test_seek_retries_accurate_and_defers_pending_seek_until_async_done(tmp_path: Path) -> None:
+    player, playbin, storage, pool = _make_player(tmp_path)
+    try:
+        t = _make_track("seek_vid", duration=180)
+        player.play_track(t)
+        _wait_until(lambda: player.state == PlaybackState.PLAYING)
+
+        # 1. KEY_UNIT fails, ACCURATE succeeds
+        flags_seen: list[Any] = []
+
+        def _seek_accurate_only(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            flags_seen.append(flags)
+            if flags & Gst.SeekFlags.KEY_UNIT:
+                return False
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_accurate_only  # type: ignore[method-assign]
+        assert player.seek(42.0) is True
+        assert len(flags_seen) == 2
+        assert bool(flags_seen[0] & Gst.SeekFlags.KEY_UNIT)
+        assert bool(flags_seen[1] & Gst.SeekFlags.ACCURATE)
+        assert playbin.position_ns == 42 * Gst.SECOND
+
+        # 2. Both fail (still prerolling) -> deferred to _pending_seek_sec and applied on ASYNC_DONE
+        playbin.seek_simple = lambda fmt, flags, pos_ns: False  # type: ignore[method-assign]
+        assert player.seek(75.0) is False
+        assert player._pending_seek_sec == 75.0
+
+        applied: list[int] = []
+
+        def _seek_now(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            applied.append(pos_ns)
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_now  # type: ignore[method-assign]
+        playbin.bus.emit_message(FakeMessage(Gst.MessageType.ASYNC_DONE))
+        assert applied == [75 * Gst.SECOND]
+        assert player._pending_seek_sec is None
     finally:
         player.shutdown()
         pool.shutdown()
@@ -532,6 +716,52 @@ def test_scrobble_on_poll_position_and_auto_cache_settings(tmp_path: Path) -> No
             lambda: len([p for p in posted_payloads if p["json"]["listen_type"] == "single"]) == 1
         )
         assert len([p for p in posted_payloads if p["json"]["listen_type"] == "single"]) == 1
+    finally:
+        player.shutdown()
+        pool.shutdown()
+        storage.close()
+
+
+def test_seek_retries_accurate_and_defers_pending_seek_until_async_done(tmp_path: Path) -> None:
+    player, playbin, storage, pool = _make_player(tmp_path)
+    try:
+        t = _make_track("seek_vid", duration=180)
+        player.play_track(t)
+        _wait_until(lambda: player.state == PlaybackState.PLAYING)
+
+        # 1. KEY_UNIT fails, ACCURATE succeeds
+        flags_seen: list[Any] = []
+
+        def _seek_accurate_only(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            flags_seen.append(flags)
+            if flags & Gst.SeekFlags.KEY_UNIT:
+                return False
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_accurate_only  # type: ignore[method-assign]
+        assert player.seek(42.0) is True
+        assert len(flags_seen) == 2
+        assert bool(flags_seen[0] & Gst.SeekFlags.KEY_UNIT)
+        assert bool(flags_seen[1] & Gst.SeekFlags.ACCURATE)
+        assert playbin.position_ns == 42 * Gst.SECOND
+
+        # 2. Both fail (still prerolling) -> deferred to _pending_seek_sec and applied on ASYNC_DONE
+        playbin.seek_simple = lambda fmt, flags, pos_ns: False  # type: ignore[method-assign]
+        assert player.seek(75.0) is False
+        assert player._pending_seek_sec == 75.0
+
+        applied: list[int] = []
+
+        def _seek_now(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            applied.append(pos_ns)
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_now  # type: ignore[method-assign]
+        playbin.bus.emit_message(FakeMessage(Gst.MessageType.ASYNC_DONE))
+        assert applied == [75 * Gst.SECOND]
+        assert player._pending_seek_sec is None
     finally:
         player.shutdown()
         pool.shutdown()
@@ -722,6 +952,52 @@ def test_non_gapless_eos_fallback_and_live_settings_and_shutdown(tmp_path: Path)
         storage.close()
 
 
+def test_seek_retries_accurate_and_defers_pending_seek_until_async_done(tmp_path: Path) -> None:
+    player, playbin, storage, pool = _make_player(tmp_path)
+    try:
+        t = _make_track("seek_vid", duration=180)
+        player.play_track(t)
+        _wait_until(lambda: player.state == PlaybackState.PLAYING)
+
+        # 1. KEY_UNIT fails, ACCURATE succeeds
+        flags_seen: list[Any] = []
+
+        def _seek_accurate_only(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            flags_seen.append(flags)
+            if flags & Gst.SeekFlags.KEY_UNIT:
+                return False
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_accurate_only  # type: ignore[method-assign]
+        assert player.seek(42.0) is True
+        assert len(flags_seen) == 2
+        assert bool(flags_seen[0] & Gst.SeekFlags.KEY_UNIT)
+        assert bool(flags_seen[1] & Gst.SeekFlags.ACCURATE)
+        assert playbin.position_ns == 42 * Gst.SECOND
+
+        # 2. Both fail (still prerolling) -> deferred to _pending_seek_sec and applied on ASYNC_DONE
+        playbin.seek_simple = lambda fmt, flags, pos_ns: False  # type: ignore[method-assign]
+        assert player.seek(75.0) is False
+        assert player._pending_seek_sec == 75.0
+
+        applied: list[int] = []
+
+        def _seek_now(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            applied.append(pos_ns)
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_now  # type: ignore[method-assign]
+        playbin.bus.emit_message(FakeMessage(Gst.MessageType.ASYNC_DONE))
+        assert applied == [75 * Gst.SECOND]
+        assert player._pending_seek_sec is None
+    finally:
+        player.shutdown()
+        pool.shutdown()
+        storage.close()
+
+
 def test_real_playbin3_instantiation_and_mpris_signals(tmp_path: Path) -> None:
     storage = Storage(tmp_path / "data", tmp_path / "cache")
     pool = _sync_worker_pool()
@@ -878,6 +1154,52 @@ def test_stop_and_error_clear_current_stream_so_play_recovers(tmp_path: Path) ->
         storage.close()
 
 
+def test_seek_retries_accurate_and_defers_pending_seek_until_async_done(tmp_path: Path) -> None:
+    player, playbin, storage, pool = _make_player(tmp_path)
+    try:
+        t = _make_track("seek_vid", duration=180)
+        player.play_track(t)
+        _wait_until(lambda: player.state == PlaybackState.PLAYING)
+
+        # 1. KEY_UNIT fails, ACCURATE succeeds
+        flags_seen: list[Any] = []
+
+        def _seek_accurate_only(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            flags_seen.append(flags)
+            if flags & Gst.SeekFlags.KEY_UNIT:
+                return False
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_accurate_only  # type: ignore[method-assign]
+        assert player.seek(42.0) is True
+        assert len(flags_seen) == 2
+        assert bool(flags_seen[0] & Gst.SeekFlags.KEY_UNIT)
+        assert bool(flags_seen[1] & Gst.SeekFlags.ACCURATE)
+        assert playbin.position_ns == 42 * Gst.SECOND
+
+        # 2. Both fail (still prerolling) -> deferred to _pending_seek_sec and applied on ASYNC_DONE
+        playbin.seek_simple = lambda fmt, flags, pos_ns: False  # type: ignore[method-assign]
+        assert player.seek(75.0) is False
+        assert player._pending_seek_sec == 75.0
+
+        applied: list[int] = []
+
+        def _seek_now(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            applied.append(pos_ns)
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_now  # type: ignore[method-assign]
+        playbin.bus.emit_message(FakeMessage(Gst.MessageType.ASYNC_DONE))
+        assert applied == [75 * Gst.SECOND]
+        assert player._pending_seek_sec is None
+    finally:
+        player.shutdown()
+        pool.shutdown()
+        storage.close()
+
+
 def test_mpris_set_property_delegates_to_locked_player_methods(tmp_path: Path) -> None:
     t1 = _make_track("m1")
     t2 = _make_track("m2")
@@ -946,6 +1268,52 @@ def test_next_track_resets_playbin_ready_and_ignores_preroll_paused(tmp_path: Pa
         )
         assert Gst.State.READY in playbin.state_history
         assert playbin.state_history[-1] == Gst.State.PLAYING
+    finally:
+        player.shutdown()
+        pool.shutdown()
+        storage.close()
+
+
+def test_seek_retries_accurate_and_defers_pending_seek_until_async_done(tmp_path: Path) -> None:
+    player, playbin, storage, pool = _make_player(tmp_path)
+    try:
+        t = _make_track("seek_vid", duration=180)
+        player.play_track(t)
+        _wait_until(lambda: player.state == PlaybackState.PLAYING)
+
+        # 1. KEY_UNIT fails, ACCURATE succeeds
+        flags_seen: list[Any] = []
+
+        def _seek_accurate_only(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            flags_seen.append(flags)
+            if flags & Gst.SeekFlags.KEY_UNIT:
+                return False
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_accurate_only  # type: ignore[method-assign]
+        assert player.seek(42.0) is True
+        assert len(flags_seen) == 2
+        assert bool(flags_seen[0] & Gst.SeekFlags.KEY_UNIT)
+        assert bool(flags_seen[1] & Gst.SeekFlags.ACCURATE)
+        assert playbin.position_ns == 42 * Gst.SECOND
+
+        # 2. Both fail (still prerolling) -> deferred to _pending_seek_sec and applied on ASYNC_DONE
+        playbin.seek_simple = lambda fmt, flags, pos_ns: False  # type: ignore[method-assign]
+        assert player.seek(75.0) is False
+        assert player._pending_seek_sec == 75.0
+
+        applied: list[int] = []
+
+        def _seek_now(fmt: Any, flags: Any, pos_ns: int) -> bool:
+            applied.append(pos_ns)
+            playbin.position_ns = pos_ns
+            return True
+
+        playbin.seek_simple = _seek_now  # type: ignore[method-assign]
+        playbin.bus.emit_message(FakeMessage(Gst.MessageType.ASYNC_DONE))
+        assert applied == [75 * Gst.SECOND]
+        assert player._pending_seek_sec is None
     finally:
         player.shutdown()
         pool.shutdown()
