@@ -95,6 +95,18 @@ flowchart LR
 
 ## Quick Start
 
+### Prebuilt Packages (x86_64)
+
+Releases published with prebuilt packages carry a Flatpak bundle and an AppImage on the [Releases page](https://github.com/aayush010904/cadence/releases):
+
+```bash
+# Flatpak (needs the Flathub remote for the GNOME runtime)
+flatpak install --user ./Cadence-x86_64.flatpak
+
+# AppImage
+chmod +x Cadence-x86_64.AppImage && ./Cadence-x86_64.AppImage
+```
+
 ### 1. Install System Dependencies
 
 <details open>
