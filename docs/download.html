@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Download Cadence v0.1.0 — Native YouTube Music for Linux</title>
+  <meta name="description" content="Download Cadence v0.1.0 source archives, release notes, and Linux distro install commands for Fedora, Ubuntu, Arch, and openSUSE." />
+  <meta name="theme-color" content="#000000" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <img src="assets/cadence-icon.svg" width="24" height="24" alt="" />
+        <span>Cadence</span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <a class="nav-link" href="index.html#discover">Discover</a>
+        <a class="nav-link" href="index.html#themes">Appearance</a>
+        <a class="nav-link" href="index.html#privacy">Privacy</a>
+        <a class="nav-link" href="download.html" aria-current="page">Download</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch to light theme" aria-pressed="false">
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+        <a class="btn btn-surface btn-sm" href="index.html">Overview</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="release-hero">
+      <div class="container">
+        <h1>Cadence v0.1.0</h1>
+        <p class="release-subtitle">Official release archives and setup commands for Wayland and X11 Linux desktops.</p>
+        <p class="release-meta">Initial Release &nbsp;/&nbsp; Python 3.11+ &nbsp;/&nbsp; GTK4 + Libadwaita &nbsp;/&nbsp; GPL-3.0-or-later</p>
+
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="https://github.com/aayush010904/cadence/releases/tag/v0.1.0">View release on GitHub</a>
+          <a class="link-arrow" href="https://github.com/aayush010904/cadence">Browse source</a>
+        </div>
+
+        <div class="asset-grid">
+          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/latest">
+            <span class="asset-title">Latest GitHub Release</span>
+            <span class="asset-sub">releases/latest</span>
+          </a>
+          <a class="asset-card" href="https://github.com/aayush010904/cadence/archive/refs/tags/v0.1.0.tar.gz">
+            <span class="asset-title">Source Archive (.tar.gz)</span>
+            <span class="asset-sub">cadence-0.1.0.tar.gz</span>
+          </a>
+          <a class="asset-card" href="https://github.com/aayush010904/cadence/archive/refs/tags/v0.1.0.zip">
+            <span class="asset-title">Source Archive (.zip)</span>
+            <span class="asset-sub">cadence-0.1.0.zip</span>
+          </a>
+        </div>
+
+        <p class="release-note">Pre-built binaries and Flathub are not published yet for v0.1.0. Install into your app menu with <code>./scripts/install-user.sh</code> (no root required) or build the local Flatpak below.</p>
+      </div>
+    </section>
+
+    <section class="band band-alt">
+      <div class="container install-wrap">
+        <div class="showcase-head">
+          <h2>Install in two steps.</h2>
+          <p>Install system dependencies for your distribution, then run the user installer.</p>
+        </div>
+
+        <div class="sr-only" aria-live="polite" data-copy-status></div>
+
+        <div class="step-block">
+          <h3 class="step-heading">1. System dependencies</h3>
+          <div class="segmented" role="tablist" aria-label="Linux distribution">
+            <button class="seg-btn" type="button" role="tab" id="tab-fedora" aria-selected="true" aria-controls="panel-fedora" data-distro="fedora">Fedora</button>
+            <button class="seg-btn" type="button" role="tab" id="tab-ubuntu" aria-selected="false" aria-controls="panel-ubuntu" tabindex="-1" data-distro="ubuntu">Ubuntu / Debian</button>
+            <button class="seg-btn" type="button" role="tab" id="tab-arch" aria-selected="false" aria-controls="panel-arch" tabindex="-1" data-distro="arch">Arch Linux</button>
+            <button class="seg-btn" type="button" role="tab" id="tab-opensuse" aria-selected="false" aria-controls="panel-opensuse" tabindex="-1" data-distro="opensuse">openSUSE</button>
+          </div>
+
+          <div role="tabpanel" id="panel-fedora" aria-labelledby="tab-fedora" data-distro-panel="fedora">
+            <div class="code-card">
+              <div class="code-bar">
+                <span>Fedora</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-fedora">Copy</button>
+              </div>
+              <pre><code id="cmd-fedora">sudo dnf install python3 python3-gobject gtk4 libadwaita gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free libsecret libportal nodejs desktop-file-utils</code></pre>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-ubuntu" aria-labelledby="tab-ubuntu" data-distro-panel="ubuntu" hidden>
+            <div class="code-card">
+              <div class="code-bar">
+                <span>Ubuntu / Debian (24.04+)</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-ubuntu">Copy</button>
+              </div>
+              <pre><code id="cmd-ubuntu">sudo apt install python3 python3-venv python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-gstreamer-1.0 gir1.2-secret-1 gir1.2-xdp-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad libglib2.0-bin nodejs desktop-file-utils</code></pre>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-arch" aria-labelledby="tab-arch" data-distro-panel="arch" hidden>
+            <div class="code-card">
+              <div class="code-bar">
+                <span>Arch Linux / EndeavourOS / Manjaro</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-arch">Copy</button>
+              </div>
+              <pre><code id="cmd-arch">sudo pacman -S python python-gobject gtk4 libadwaita gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad libsecret libportal nodejs desktop-file-utils</code></pre>
+            </div>
+          </div>
+
+          <div role="tabpanel" id="panel-opensuse" aria-labelledby="tab-opensuse" data-distro-panel="opensuse" hidden>
+            <div class="code-card">
+              <div class="code-bar">
+                <span>openSUSE Tumbleweed</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-opensuse">Copy</button>
+              </div>
+              <pre><code id="cmd-opensuse">sudo zypper install python3 python3-gobject gtk4 libadwaita gstreamer gstreamer-plugins-base gstreamer-plugins-good gstreamer-plugins-bad libsecret-1-0 libportal1 nodejs desktop-file-utils</code></pre>
+            </div>
+          </div>
+        </div>
+
+        <div class="step-block">
+          <h3 class="step-heading">2. Install to your app menu</h3>
+          <div class="code-card">
+            <div class="code-bar">
+              <span>bash</span>
+              <button class="copy-btn" type="button" data-copy-target="cmd-install">Copy</button>
+            </div>
+            <pre><code id="cmd-install">git clone https://github.com/aayush010904/cadence.git
+cd cadence
+./scripts/install-user.sh</code></pre>
+          </div>
+          <p class="step-note">Creates <code>.venv</code>, compiles GResources and GSettings schemas, installs <code>~/.local/bin/cadence</code>, and registers the desktop entry and icon.</p>
+        </div>
+
+        <div class="disclosure-stack">
+          <details>
+            <summary>Build and install a local Flatpak</summary>
+            <div class="code-card">
+              <div class="code-bar">
+                <span>Flatpak</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-flatpak">Copy</button>
+              </div>
+              <pre><code id="cmd-flatpak">flatpak-builder --user --install --force-clean build-flatpak build-aux/flatpak/io.github.cadence_music.Cadence.json
+flatpak run io.github.cadence_music.Cadence</code></pre>
+            </div>
+          </details>
+
+          <details>
+            <summary>Run from source or uninstall</summary>
+            <div class="code-card">
+              <div class="code-bar">
+                <span>dev / uninstall</span>
+                <button class="copy-btn" type="button" data-copy-target="cmd-uninstall">Copy</button>
+              </div>
+              <pre><code id="cmd-uninstall"># Run without installing
+./scripts/dev-run.sh
+
+# Uninstall while keeping downloaded music
+./scripts/uninstall-user.sh</code></pre>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <section class="band">
+      <div class="container install-wrap">
+        <div class="showcase-head">
+          <h2>What’s in v0.1.0</h2>
+          <p>First public release of Cadence.</p>
+        </div>
+
+        <ul class="release-list">
+          <li><strong>Playback engine</strong>GStreamer playbin3 with quality presets, 2-track lookahead prefetch, gapless transitions, and HTTP 403 stream refresh.</li>
+          <li><strong>Now Playing &amp; lyrics</strong>Full-bleed ambient artwork backdrop, uncropped HiDPI art, opt-in LRCLIB synced lyrics, and F11 fullscreen.</li>
+          <li><strong>Discovery &amp; library</strong>In-place mood filter pills, Quick Picks, horizontal shelves, and instant Artist and Album navigation.</li>
+          <li><strong>Adaptive shell</strong>Dual OverlaySplitView drawers, Back/Forward history, 85–140% scale, Compact density, and Light / Dark / OLED themes.</li>
+          <li><strong>Desktop &amp; offline</strong>Pinned downloads, LRU auto-cache, MPRIS2 media keys, and XDG Background Portal playback.</li>
+          <li><strong>Privacy</strong>Zero telemetry, libsecret keyring storage, 0700/0600 XDG permissions, and log secret redaction.</li>
+        </ul>
+
+        <div class="disclosure-stack">
+          <details>
+            <summary>Outbound network endpoints</summary>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Endpoint</th>
+                    <th>Purpose</th>
+                    <th>Default</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><code>music.youtube.com</code></td>
+                    <td>Catalog, mood feeds, search, library, fallback lyrics, history sync</td>
+                    <td>Active (history sync toggleable)</td>
+                  </tr>
+                  <tr>
+                    <td><code>*.googlevideo.com</code> / <code>youtube.com</code></td>
+                    <td>Audio stream resolution and offline downloads</td>
+                    <td>Active during playback</td>
+                  </tr>
+                  <tr>
+                    <td><code>lh3.googleusercontent.com</code> / <code>i.ytimg.com</code></td>
+                    <td>Album, track, artist, and avatar artwork</td>
+                    <td>Active (cached locally)</td>
+                  </tr>
+                  <tr>
+                    <td><code>lrclib.net</code></td>
+                    <td>Time-synced LRC lyrics</td>
+                    <td>Off by default (opt-in)</td>
+                  </tr>
+                  <tr>
+                    <td><code>api.listenbrainz.org</code></td>
+                    <td>Listen scrobbling</td>
+                    <td>Off by default (opt-in)</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p style="margin: 0;">Cadence by Aayush Chauhan &middot; GPL-3.0-or-later</p>
+      <div class="footer-links">
+        <a href="index.html">Overview</a>
+        <a href="https://github.com/aayush010904/cadence">GitHub</a>
+        <a href="https://github.com/aayush010904/cadence/issues">Issues</a>
+        <a href="https://github.com/aayush010904/cadence/blob/main/LICENSE">License</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>
