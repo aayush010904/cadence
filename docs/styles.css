@@ -423,6 +423,16 @@ button {
   box-shadow: var(--shadow-stage);
 }
 
+.stage-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-stage);
+  background-color: #000000;
+}
+
 /* Segmented Control (macOS / iOS style, borderless) */
 .segmented {
   display: inline-flex;

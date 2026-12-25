@@ -49,7 +49,7 @@
       <div class="container">
         <p class="hero-kicker">Cadence</p>
         <h1>YouTube Music, finally native.</h1>
-        <p class="hero-lead">Built with GTK4, Libadwaita, and GStreamer for a fast, quiet Linux desktop experience.</p>
+        <p class="hero-lead">Free, ad-free, and no sign-in required. Built with GTK4, Libadwaita, and GStreamer for Linux.</p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="download.html">Download v0.1.0</a>
           <a class="link-arrow" href="https://github.com/aayush010904/cadence">View on GitHub</a>
@@ -57,8 +57,13 @@
       </div>
 
       <div class="container-wide hero-stage">
-        <img class="stage-image" src="assets/preview-now-playing.png" width="1200" height="760"
-          alt="Cadence Now Playing view with ambient artwork backdrop and synced lyrics" />
+        <video class="stage-video" controls autoplay muted loop playsinline preload="metadata"
+          poster="assets/preview-now-playing.png"
+          aria-label="Cadence launch film showing Now Playing, dark and light theme flip, and album views">
+          <source src="assets/cadence-launch.mp4" type="video/mp4" />
+          <img class="stage-image" src="assets/preview-now-playing.png" width="1200" height="760"
+            alt="Cadence Now Playing view with ambient artwork backdrop and synced lyrics" />
+        </video>
       </div>
     </section>
 
@@ -147,9 +152,14 @@
 
         <div class="specs-grid">
           <div class="spec-item">
-            <span class="spec-value">playbin3</span>
-            <span class="spec-label">GStreamer audio</span>
-            <p class="spec-desc">2-track lookahead prefetch, gapless transitions, and automatic HTTP 403 stream refresh.</p>
+            <span class="spec-value">Free</span>
+            <span class="spec-label">Open source GPL-3.0</span>
+            <p class="spec-desc">No subscription or account paywall. Clone, build, or extend it for your desktop.</p>
+          </div>
+          <div class="spec-item">
+            <span class="spec-value">Ad-free</span>
+            <span class="spec-label">No sign-in required</span>
+            <p class="spec-desc">Open the app and play straight away. Connect an account only if you want your library.</p>
           </div>
           <div class="spec-item">
             <span class="spec-value">0</span>
@@ -157,14 +167,9 @@
             <p class="spec-desc">No analytics, crash reporting, or update checks. LRCLIB and ListenBrainz are opt-in.</p>
           </div>
           <div class="spec-item">
-            <span class="spec-value">85–140%</span>
-            <span class="spec-label">Interface scaling</span>
-            <p class="spec-desc">Per-app zoom and Compact density, plus pinned offline downloads and LRU auto-cache.</p>
-          </div>
-          <div class="spec-item">
-            <span class="spec-value">libsecret</span>
-            <span class="spec-label">Keyring storage</span>
-            <p class="spec-desc">Credentials live in GNOME Keyring or KWallet with 0700/0600 XDG storage permissions.</p>
+            <span class="spec-value">playbin3</span>
+            <span class="spec-label">GStreamer audio</span>
+            <p class="spec-desc">Gapless playback, 2-track prefetch, pinned offline downloads, and libsecret keyring storage.</p>
           </div>
         </div>
       </div>
