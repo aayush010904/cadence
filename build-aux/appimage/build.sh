@@ -4,6 +4,9 @@
 #   podman run --rm -v "$PWD:/src:ro" -v "$PWD/dist:/out" \
 #     docker.io/library/archlinux:latest /src/build-aux/appimage/build.sh
 #
+# On aarch64, use ghcr.io/pkgforge-dev/archlinux:latest instead; the official
+# Arch Linux image is x86_64 only.
+#
 # Cadence needs libadwaita 1.8+, which most stable distros do not ship yet.
 # quick-sharun bundles GTK, GStreamer, Python *and* glibc, so the result also
 # runs on distros older than the build container.

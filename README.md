@@ -95,9 +95,9 @@ flowchart LR
 
 ## Quick Start
 
-### Prebuilt Packages (x86_64)
+### Prebuilt Packages (x86_64 and aarch64)
 
-Releases published with prebuilt packages carry a Flatpak bundle and an AppImage on the [Releases page](https://github.com/aayush010904/cadence/releases):
+Releases published with prebuilt packages carry a Flatpak bundle and an AppImage on the [Releases page](https://github.com/aayush010904/cadence/releases). On 64-bit ARM, replace `x86_64` with `aarch64`:
 
 ```bash
 # Flatpak (needs the Flathub remote for the GNOME runtime)
