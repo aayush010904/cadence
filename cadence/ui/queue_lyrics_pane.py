@@ -47,29 +47,8 @@ def lyric_distance_class(idx: int, active_idx: int) -> str | None:
 
 
 def _create_blurred_texture(image_path: Path) -> Gdk.Texture | None:
-    """Create a soft ambient blurred texture off the main thread."""
-    try:
-        from PIL import Image, ImageFilter  # type: ignore[import-not-found]
-
-        with Image.open(image_path) as img:
-            rgba = img.convert("RGBA")
-            rgba.thumbnail((160, 160))
-            blurred = rgba.filter(ImageFilter.GaussianBlur(radius=22))
-            w, h = blurred.size
-            data = GLib.Bytes.new(blurred.tobytes())
-            return Gdk.MemoryTexture.new(
-                w, h, Gdk.MemoryFormat.R8G8B8A8, data, w * 4
-            )
-    except Exception:
-        pass
-
-    try:
-        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(image_path), 64, 64, True)
-        if pixbuf is not None:
-            return Gdk.Texture.new_for_pixbuf(pixbuf)
-    except Exception as exc:
-        logger.debug("Backdrop blur fallback failed for %s: %s", image_path, exc)
-    return None
+    """Create or return a cached soft ambient blurred texture off the main thread."""
+    return ArtworkCache.load_blurred_texture(image_path)
 
 
 class QueueLyricsPane(Gtk.Box):
@@ -109,6 +88,8 @@ class QueueLyricsPane(Gtk.Box):
         self._active_lyric_idx: int = -1
         self._lyric_buttons: list[Gtk.Button] = []
         self._lyric_labels: list[Gtk.Label] = []
+        self._lyric_dist_classes: list[str | None] = []
+        self._queue_dirty: bool = False
         self._current_thumb_url: str | None = None
         self._syncing_controls = False
 
@@ -363,6 +344,7 @@ class QueueLyricsPane(Gtk.Box):
         self._player.connect("queue-changed", lambda _p: self._on_queue_changed())
         self._player.connect("track-changed", self._on_track_changed)
         self._player.connect("position-updated", self._on_position_updated)
+        self.connect("map", self._on_mapped)
         if self._settings is not None:
             self._settings.connect(
                 "changed::blurred-backdrop",
@@ -372,6 +354,13 @@ class QueueLyricsPane(Gtk.Box):
                 "changed::lrclib-enabled",
                 lambda *_: self._reload_current_lyrics(),
             )
+
+    def _on_mapped(self, _widget: Gtk.Widget) -> None:
+        if self._queue_dirty:
+            self._queue_dirty = False
+            self._refresh_queue_list(force=True)
+        if self._current_lyrics is not None and self._current_lyrics.is_synced:
+            self._sync_active_lyric_line(self._player.position)
 
     def _on_pill_toggled(self, btn: Gtk.ToggleButton, tab: str) -> None:
         if self._syncing_pill:
@@ -404,6 +393,8 @@ class QueueLyricsPane(Gtk.Box):
         self._sync_pill_buttons("lyrics")
 
     def show_queue_tab(self) -> None:
+        if self._queue_dirty:
+            self._refresh_queue_list(force=True)
         self._view_stack.set_visible_child_name("queue")
         self._sync_pill_buttons("queue")
 
@@ -517,7 +508,11 @@ class QueueLyricsPane(Gtk.Box):
         root = self.get_root()
         alert.present(root if isinstance(root, Gtk.Widget) else self)
 
-    def _refresh_queue_list(self) -> None:
+    def _refresh_queue_list(self, *, force: bool = False) -> None:
+        if not force and not self.get_mapped():
+            self._queue_dirty = True
+            return
+        self._queue_dirty = False
         while True:
             child = self._queue_list.get_first_child()
             if child is None:
@@ -565,7 +560,7 @@ class QueueLyricsPane(Gtk.Box):
                 idx_widget = num_lbl
             hbox.append(idx_widget)
 
-            # Crisp 36px thumbnail
+            # Crisp 36px thumbnail (LRU cached + off-main-thread decode)
             art_frame = Gtk.Box()
             art_frame.set_size_request(36, 36)
             art_frame.set_valign(Gtk.Align.CENTER)
@@ -577,16 +572,25 @@ class QueueLyricsPane(Gtk.Box):
             art_pic.set_can_shrink(True)
             art_frame.append(art_pic)
             if track.thumbnail_url:
+                def _apply_q_paintable(
+                    paintable: Gdk.Paintable | None, p: Gtk.Picture = art_pic
+                ) -> None:
+                    if paintable is not None:
+                        p.set_paintable(paintable)
+
                 cached_p = self._artwork_cache.get_cached_path(track.thumbnail_url)
                 if cached_p is not None:
-                    paintable = ArtworkCache.load_crisp_paintable(cached_p, 36, scale_factor=2)
-                    if paintable is not None:
-                        art_pic.set_paintable(paintable)
+                    self._artwork_cache.load_crisp_paintable_async(
+                        cached_p, 36, _apply_q_paintable, scale_factor=2
+                    )
                 else:
-                    def _set_q_art(path: Path, p: Gtk.Picture = art_pic) -> None:
-                        paintable = ArtworkCache.load_crisp_paintable(path, 36, scale_factor=2)
-                        if paintable is not None:
-                            p.set_paintable(paintable)
+                    def _set_q_art(
+                        path: Path,
+                        cb: Callable[[Gdk.Paintable | None], None] = _apply_q_paintable,
+                    ) -> None:
+                        self._artwork_cache.load_crisp_paintable_async(
+                            path, 36, cb, scale_factor=2
+                        )
                     self._artwork_cache.fetch(track.thumbnail_url, _set_q_art)
             hbox.append(art_frame)
 
@@ -609,7 +613,7 @@ class QueueLyricsPane(Gtk.Box):
             text_box.append(a_lbl)
             hbox.append(text_box)
 
-            # Single minimal overflow menu instead of 3 cluttered buttons per row
+            # Lazy overflow popover built only on click
             menu_btn = Gtk.MenuButton()
             menu_btn.set_icon_name("view-more-symbolic")
             menu_btn.add_css_class("flat")
@@ -617,45 +621,59 @@ class QueueLyricsPane(Gtk.Box):
             menu_btn.set_valign(Gtk.Align.CENTER)
             menu_btn.set_tooltip_text("Queue Item Actions")
 
-            pop = Gtk.Popover()
-            pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            pbox.set_margin_top(6)
-            pbox.set_margin_bottom(6)
-            pbox.set_margin_start(6)
-            pbox.set_margin_end(6)
+            total_tracks = len(tracks)
 
-            def _q_action(label: str, cb: Callable[[], None], sensitive: bool = True) -> None:
-                b = Gtk.Button(label=label)
-                b.add_css_class("flat")
-                b.set_sensitive(sensitive)
-                lbl = b.get_child()
-                if isinstance(lbl, Gtk.Label):
-                    lbl.set_xalign(0.0)
-                b.connect("clicked", lambda _btn: (pop.popdown(), cb()))
-                pbox.append(b)
+            def _build_queue_popover(
+                btn: Gtk.MenuButton,
+                i: int = idx,
+                t: Track = track,
+                total: int = total_tracks,
+            ) -> None:
+                if btn.get_popover() is not None:
+                    return
+                pop = Gtk.Popover()
+                pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                pbox.set_margin_top(6)
+                pbox.set_margin_bottom(6)
+                pbox.set_margin_start(6)
+                pbox.set_margin_end(6)
 
-            _q_action("Move Up", lambda i=idx: self._on_move_item(None, i, i - 1), idx > 0)
-            _q_action(
-                "Move Down",
-                lambda i=idx: self._on_move_item(None, i, i + 1),
-                idx + 1 < len(tracks),
-            )
-            if track.artist_pairs and self._on_open_artist_ref is not None:
-                first_name, first_cid = track.artist_pairs[0]
+                def _q_action(
+                    label: str, cb: Callable[[], None], sensitive: bool = True
+                ) -> None:
+                    b = Gtk.Button(label=label)
+                    b.add_css_class("flat")
+                    b.set_sensitive(sensitive)
+                    lbl = b.get_child()
+                    if isinstance(lbl, Gtk.Label):
+                        lbl.set_xalign(0.0)
+                    b.connect("clicked", lambda _btn: (pop.popdown(), cb()))
+                    pbox.append(b)
+
+                _q_action("Move Up", lambda: self._on_move_item(None, i, i - 1), i > 0)
                 _q_action(
-                    f"Go to Artist ({first_name})",
-                    lambda n=first_name, c=first_cid: self._on_open_artist_ref(n, c),  # type: ignore[misc]
+                    "Move Down",
+                    lambda: self._on_move_item(None, i, i + 1),
+                    i + 1 < total,
                 )
-            if track.album and self._on_open_album_ref is not None:
-                _q_action(
-                    "Go to Album",
-                    lambda t=track: self._on_open_album_ref(  # type: ignore[misc]
-                        t.album or "Album", t.album_id, list(t.artists), t.thumbnail_url
-                    ),
-                )
-            _q_action("Remove from Queue", lambda i=idx: self._on_remove_item(None, i))
-            pop.set_child(pbox)
-            menu_btn.set_popover(pop)
+                if t.artist_pairs and self._on_open_artist_ref is not None:
+                    first_name, first_cid = t.artist_pairs[0]
+                    _q_action(
+                        f"Go to Artist ({first_name})",
+                        lambda n=first_name, c=first_cid: self._on_open_artist_ref(n, c),  # type: ignore[misc]
+                    )
+                if t.album and self._on_open_album_ref is not None:
+                    _q_action(
+                        "Go to Album",
+                        lambda tr=t: self._on_open_album_ref(  # type: ignore[misc]
+                            tr.album or "Album", tr.album_id, list(tr.artists), tr.thumbnail_url
+                        ),
+                    )
+                _q_action("Remove from Queue", lambda: self._on_remove_item(None, i))
+                pop.set_child(pbox)
+                btn.set_popover(pop)
+
+            menu_btn.set_create_popup_func(_build_queue_popover)
             hbox.append(menu_btn)
 
             # Drag-and-drop reordering
@@ -730,10 +748,9 @@ class QueueLyricsPane(Gtk.Box):
         self._current_thumb_url = thumb
 
         def _render(path: Path) -> None:
-            self._worker_pool.submit(
-                _create_blurred_texture,
+            self._artwork_cache.load_blurred_texture_async(
                 path,
-                on_success=lambda tex: (
+                lambda tex: (
                     self._backdrop_picture.set_paintable(tex)
                     if self._current_thumb_url == thumb and tex is not None
                     else None
@@ -757,6 +774,7 @@ class QueueLyricsPane(Gtk.Box):
     def _clear_lyrics_body(self) -> None:
         self._lyric_buttons.clear()
         self._lyric_labels.clear()
+        self._lyric_dist_classes.clear()
         self._active_lyric_idx = -1
         while True:
             child = self._lyrics_body.get_first_child()
@@ -840,6 +858,7 @@ class QueueLyricsPane(Gtk.Box):
                 self._lyrics_body.append(btn)
                 self._lyric_buttons.append(btn)
                 self._lyric_labels.append(lbl)
+                self._lyric_dist_classes.append(None)
 
             self._sync_active_lyric_line(self._player.position)
 
@@ -914,6 +933,8 @@ class QueueLyricsPane(Gtk.Box):
     def _on_position_updated(
         self, _player: Any, pos_sec: float, _dur_sec: float
     ) -> None:
+        if not self.get_mapped():
+            return
         self._sync_active_lyric_line(pos_sec)
 
     def _sync_active_lyric_line(self, pos_sec: float) -> None:
@@ -931,11 +952,20 @@ class QueueLyricsPane(Gtk.Box):
         self._active_lyric_idx = idx
         if self._embedded:
             for line_i, btn in enumerate(self._lyric_buttons):
-                for cls in ("lyric-dist-1", "lyric-dist-2", "lyric-dist-far"):
-                    btn.remove_css_class(cls)
-                d_cls = lyric_distance_class(line_i, idx)
-                if d_cls is not None:
-                    btn.add_css_class(d_cls)
+                new_cls = lyric_distance_class(line_i, idx)
+                old_cls = (
+                    self._lyric_dist_classes[line_i]
+                    if line_i < len(self._lyric_dist_classes)
+                    else None
+                )
+                if new_cls == old_cls:
+                    continue
+                if old_cls is not None:
+                    btn.remove_css_class(old_cls)
+                if new_cls is not None:
+                    btn.add_css_class(new_cls)
+                if line_i < len(self._lyric_dist_classes):
+                    self._lyric_dist_classes[line_i] = new_cls
 
         if 0 <= idx < len(self._lyric_buttons):
             cur_btn = self._lyric_buttons[idx]

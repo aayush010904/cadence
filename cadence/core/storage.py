@@ -200,6 +200,19 @@ class Storage:
             candidate = Path(row["local_path"])
             return candidate if candidate.is_file() else None
 
+    def get_downloaded_video_ids(self) -> set[str]:
+        """Return video_ids that currently have a non-null local_path on disk in one query."""
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT video_id, local_path FROM tracks WHERE local_path IS NOT NULL AND local_path != ''"
+            ).fetchall()
+        result: set[str] = set()
+        for row in rows:
+            raw_path = row["local_path"]
+            if raw_path and Path(raw_path).is_file():
+                result.add(str(row["video_id"]))
+        return result
+
     def touch_track_played(self, video_id: str, timestamp: float | None = None) -> None:
         """Update last_played_at timestamp for LRU cache ordering."""
         ts = float(time.time() if timestamp is None else timestamp)

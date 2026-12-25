@@ -86,6 +86,7 @@ class SearchView(Gtk.Box):
 
         self._active_filter: str | None = None
         self._debounce_id: int | None = None
+        self._focus_idle_id: int | None = None
         self._generation = 0
         self._last_executed_key: tuple[str, str | None] | None = None
         self._syncing_chips = False
@@ -95,6 +96,7 @@ class SearchView(Gtk.Box):
 
         self._build_ui()
         self._show_initial_prompt()
+        self.connect("unmap", self._on_unmap)
 
     def _build_ui(self) -> None:
         top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
@@ -168,8 +170,22 @@ class SearchView(Gtk.Box):
 
         self.append(self._results_stack)
 
+    def _on_unmap(self, _widget: Gtk.Widget) -> None:
+        if self._focus_idle_id is not None:
+            GLib.source_remove(self._focus_idle_id)
+            self._focus_idle_id = None
+
     def focus_entry(self) -> None:
-        GLib.idle_add(self._search_entry.grab_focus)
+        if self._focus_idle_id is not None:
+            return
+
+        def _focus_once() -> bool:
+            self._focus_idle_id = None
+            if self._search_entry.get_root() is not None and self._search_entry.is_visible():
+                self._search_entry.grab_focus()
+            return False
+
+        self._focus_idle_id = GLib.idle_add(_focus_once)
 
     def set_query(self, query: str, *, execute: bool = True) -> None:
         """Populate the search entry from external triggers (header search pill or mood chips)."""
@@ -318,6 +334,7 @@ class SearchView(Gtk.Box):
                 if getattr(r, "_track", None) is not None
                 else None,
             )
+            downloaded_ids = self._storage.get_downloaded_video_ids()
             for track in results.songs:
                 row = make_track_row(
                     track,
@@ -328,6 +345,7 @@ class SearchView(Gtk.Box):
                     player=self._player,
                     worker_pool=self._worker_pool,
                     settings=self._settings,
+                    downloaded_ids=downloaded_ids,
                     on_play=lambda t: self._player.play_track(t),
                     on_open_album=self._on_open_album,
                     on_open_artist_ref=self._on_open_artist_ref,

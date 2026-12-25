@@ -74,6 +74,8 @@ class PlayerBar(Gtk.Box):
         self._seek_debounce_id: int | None = None
         self._pending_seek_target: float = 0.0
         self._current_duration: float = 0.0
+        self._last_elapsed_text: str = "0:00"
+        self._last_duration_text: str = "0:00"
         self._current_thumb_url: str | None = None
         self._current_track: Track | None = None
         self._syncing_volume_ui = False
@@ -587,6 +589,8 @@ class PlayerBar(Gtk.Box):
             self._current_thumb_url = None
             self._art_stack.set_visible_child_name("placeholder")
             self._current_duration = 0.0
+            self._last_elapsed_text = "0:00"
+            self._last_duration_text = "0:00"
             self._elapsed_label.set_text("0:00")
             self._duration_label.set_text("0:00")
             self._seek_adj.set_value(0.0)
@@ -620,7 +624,9 @@ class PlayerBar(Gtk.Box):
         if track.duration_sec > 0:
             self._current_duration = float(track.duration_sec)
             self._seek_adj.set_upper(max(1.0, self._current_duration))
-            self._duration_label.set_text(format_duration(self._current_duration))
+            dur_text = format_duration(self._current_duration)
+            self._last_duration_text = dur_text
+            self._duration_label.set_text(dur_text)
 
         thumb = track.thumbnail_url
         self._current_thumb_url = thumb
@@ -630,22 +636,28 @@ class PlayerBar(Gtk.Box):
 
         cached = self._artwork_cache.get_cached_path(thumb)
         if cached is not None:
-            self._apply_artwork_path(cached)
+            self._apply_artwork_path(cached, thumb)
             return
 
         self._art_stack.set_visible_child_name("placeholder")
 
         def _on_ready(path: Path) -> None:
             if self._current_thumb_url == thumb:
-                self._apply_artwork_path(path)
+                self._apply_artwork_path(path, thumb)
 
         self._artwork_cache.fetch(thumb, _on_ready)
 
-    def _apply_artwork_path(self, path: Path) -> None:
-        paintable = ArtworkCache.load_crisp_paintable(path, _THUMB_SIZE, scale_factor=2)
-        if paintable is not None:
-            self._art_picture.set_paintable(paintable)
-            self._art_stack.set_visible_child_name("image")
+    def _apply_artwork_path(self, path: Path, expected_url: str | None = None) -> None:
+        def _apply(paintable: Gdk.Paintable | None) -> None:
+            if expected_url is not None and self._current_thumb_url != expected_url:
+                return
+            if paintable is not None:
+                self._art_picture.set_paintable(paintable)
+                self._art_stack.set_visible_child_name("image")
+
+        self._artwork_cache.load_crisp_paintable_async(
+            path, _THUMB_SIZE, _apply, scale_factor=2
+        )
 
     def _on_state_changed(self, _player: Any, state_str: str) -> None:
         try:
@@ -667,20 +679,33 @@ class PlayerBar(Gtk.Box):
 
     def _on_duration_changed(self, _player: Any, duration_sec: float) -> None:
         if duration_sec > 0:
-            self._current_duration = float(duration_sec)
-            self._seek_adj.set_upper(max(1.0, self._current_duration))
-            self._duration_label.set_text(format_duration(self._current_duration))
+            new_dur = float(duration_sec)
+            if abs(new_dur - self._current_duration) > 0.05:
+                self._current_duration = new_dur
+                self._seek_adj.set_upper(max(1.0, new_dur))
+            dur_text = format_duration(new_dur)
+            if dur_text != self._last_duration_text:
+                self._last_duration_text = dur_text
+                self._duration_label.set_text(dur_text)
 
     def _on_position_updated(
         self, _player: Any, pos_sec: float, dur_sec: float
     ) -> None:
         if dur_sec > 0:
-            self._current_duration = float(dur_sec)
-            self._seek_adj.set_upper(max(1.0, self._current_duration))
-            self._duration_label.set_text(format_duration(self._current_duration))
+            new_dur = float(dur_sec)
+            if abs(new_dur - self._current_duration) > 0.05:
+                self._current_duration = new_dur
+                self._seek_adj.set_upper(max(1.0, new_dur))
+            dur_text = format_duration(new_dur)
+            if dur_text != self._last_duration_text:
+                self._last_duration_text = dur_text
+                self._duration_label.set_text(dur_text)
         if time.monotonic() >= self._user_scrub_until:
             self._seek_adj.set_value(max(0.0, min(pos_sec, self._seek_adj.get_upper())))
-            self._elapsed_label.set_text(format_duration(pos_sec))
+            elapsed_text = format_duration(pos_sec)
+            if elapsed_text != self._last_elapsed_text:
+                self._last_elapsed_text = elapsed_text
+                self._elapsed_label.set_text(elapsed_text)
 
     def _on_seek_released(self, *_args: Any) -> None:
         if self._seek_debounce_id is not None:

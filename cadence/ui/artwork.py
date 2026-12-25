@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 import hashlib
 import logging
 import os
@@ -9,7 +10,7 @@ from pathlib import Path
 import re
 import tempfile
 import threading
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar
 
 import gi
 
@@ -37,14 +38,87 @@ def _fallback_url_for(url: str) -> str | None:
     return None
 
 
+_T = TypeVar("_T")
+_TEXTURE_CACHE_MAX = 192
+_BLUR_CACHE_MAX = 8
+
+
+class _BoundedLRU:
+    """Thread-safe bounded LRU cache for immutable decoded textures/paintables."""
+
+    def __init__(self, max_entries: int) -> None:
+        self._max_entries = max(1, int(max_entries))
+        self._lock = threading.Lock()
+        self._data: OrderedDict[Any, Any] = OrderedDict()
+
+    def get(self, key: Any) -> Any | None:
+        with self._lock:
+            val = self._data.get(key)
+            if val is not None:
+                self._data.move_to_end(key)
+            return val
+
+    def put(self, key: Any, value: Any) -> None:
+        with self._lock:
+            self._data[key] = value
+            self._data.move_to_end(key)
+            while len(self._data) > self._max_entries:
+                self._data.popitem(last=False)
+
+    def clear(self) -> None:
+        with self._lock:
+            self._data.clear()
+
+    def __len__(self) -> int:
+        with self._lock:
+            return len(self._data)
+
+
+_TEXTURE_CACHE = _BoundedLRU(_TEXTURE_CACHE_MAX)
+_BLUR_CACHE = _BoundedLRU(_BLUR_CACHE_MAX)
+
+_HTTP_SESSION_LOCK = threading.Lock()
+_HTTP_SESSION: Any = None
+
+
+def _get_http_session() -> Any:
+    """Return a shared persistent requests.Session with HTTP keep-alive connection pooling."""
+    global _HTTP_SESSION
+    if _HTTP_SESSION is not None:
+        return _HTTP_SESSION
+    with _HTTP_SESSION_LOCK:
+        if _HTTP_SESSION is None:
+            import requests
+            from requests.adapters import HTTPAdapter
+
+            session = requests.Session()
+            adapter = HTTPAdapter(pool_connections=8, pool_maxsize=8)
+            session.mount("https://", adapter)
+            session.mount("http://", adapter)
+            _HTTP_SESSION = session
+    return _HTTP_SESSION
+
+
+def _file_sig(path: Path) -> tuple[str, int, int] | None:
+    try:
+        st = path.stat()
+        return (str(path), st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
 def _pixbuf_to_texture(pixbuf: GdkPixbuf.Pixbuf) -> Gdk.Texture:
-    """Convert a GdkPixbuf to a Gdk.MemoryTexture without deprecated APIs."""
+    """Convert a GdkPixbuf to a Gdk.MemoryTexture using zero-copy GLib.Bytes."""
     w = pixbuf.get_width()
     h = pixbuf.get_height()
     rowstride = pixbuf.get_rowstride()
     has_alpha = pixbuf.get_has_alpha()
     fmt = Gdk.MemoryFormat.R8G8B8A8 if has_alpha else Gdk.MemoryFormat.R8G8B8
-    raw_bytes = GLib.Bytes.new(pixbuf.get_pixels())
+    raw_bytes = (
+        pixbuf.read_pixel_bytes()
+        if hasattr(pixbuf, "read_pixel_bytes")
+        else GLib.Bytes.new(pixbuf.get_pixels())
+    )
     return Gdk.MemoryTexture.new(w, h, fmt, raw_bytes, rowstride)
 
 
@@ -82,9 +156,7 @@ class CrispArtPaintable(GObject.Object, Gdk.Paintable):
             | Gdk.PaintableFlags.STATIC_SIZE
         )
 def _default_http_get(url: str, timeout: float = 15.0) -> Any:
-    import requests
-
-    return requests.get(url, timeout=timeout)
+    return _get_http_session().get(url, timeout=timeout)
 
 
 class ArtworkCache:
@@ -138,7 +210,8 @@ class ArtworkCache:
         target_path = self._target_path_for(url)
 
         def _download() -> Path:
-            ensure_secure_dir(self.cache_dir)
+            if not self.cache_dir.is_dir():
+                ensure_secure_dir(self.cache_dir)
             response = self._http_get(url, timeout=15)
             status = getattr(response, "status_code", 200)
             if isinstance(status, int) and status >= 400:
@@ -188,10 +261,25 @@ class ArtworkCache:
         )
 
     @staticmethod
+    def clear_memory_cache() -> None:
+        """Clear in-memory decoded texture and blurred backdrop caches."""
+        _TEXTURE_CACHE.clear()
+        _BLUR_CACHE.clear()
+
+    @staticmethod
     def load_texture(path: Path) -> Gdk.Texture | None:
         """Load a Gdk.Texture from a cached image file path, or None on error."""
+        sig = _file_sig(path)
+        if sig is None:
+            return None
+        cache_key = ("raw", sig)
+        cached = _TEXTURE_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
         try:
-            return Gdk.Texture.new_from_filename(str(path))
+            tex = Gdk.Texture.new_from_filename(str(path))
+            _TEXTURE_CACHE.put(cache_key, tex)
+            return tex
         except Exception as exc:
             logger.debug("Failed to load artwork texture from %s: %s", path, exc)
             return None
@@ -200,11 +288,35 @@ class ArtworkCache:
     def load_scaled_texture(
         path: Path, size: int, *, scale_factor: int = 1
     ) -> Gdk.Texture | None:
-        """Load a center-cropped square Gdk.Texture with crisp high-quality scaling."""
+        """Load a center-cropped square Gdk.Texture with fast scaled decode and LRU caching."""
         factor = max(1, int(scale_factor))
         target = max(16, int(size) * factor)
+        sig = _file_sig(path)
+        if sig is None:
+            return None
+        cache_key = ("sq", sig, target, factor > 1)
+        cached = _TEXTURE_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
         try:
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
+            _fmt, orig_w, orig_h = GdkPixbuf.Pixbuf.get_file_info(str(path))
+            pixbuf: GdkPixbuf.Pixbuf | None = None
+            if orig_w > 0 and orig_h > 0:
+                side = min(orig_w, orig_h)
+                final_side = min(side, target) if factor > 1 and side < target else target
+                if orig_w == orig_h:
+                    pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        str(path), final_side, final_side, False
+                    )
+                elif final_side < side:
+                    ratio = float(final_side) / float(side)
+                    dec_w = max(final_side, int(round(orig_w * ratio)))
+                    dec_h = max(final_side, int(round(orig_h * ratio)))
+                    pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(
+                        str(path), dec_w, dec_h, False
+                    )
+            if pixbuf is None:
+                pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
             if pixbuf is None:
                 return None
             w = pixbuf.get_width()
@@ -220,11 +332,13 @@ class ArtworkCache:
             final_side = min(side, target) if factor > 1 and side < target else target
             if side != final_side:
                 scaled = pixbuf.scale_simple(
-                    final_side, final_side, GdkPixbuf.InterpType.HYPER
+                    final_side, final_side, GdkPixbuf.InterpType.BILINEAR
                 )
                 if scaled is not None:
                     pixbuf = scaled
-            return _pixbuf_to_texture(pixbuf)
+            tex = _pixbuf_to_texture(pixbuf)
+            _TEXTURE_CACHE.put(cache_key, tex)
+            return tex
         except Exception as exc:
             logger.debug("Failed to load scaled artwork from %s: %s", path, exc)
             return None
@@ -251,41 +365,74 @@ class ArtworkCache:
         logical_size: int = 220,
     ) -> tuple[Gdk.Paintable, float] | None:
         """Load an uncropped, aspect-preserving high-res paintable and return (paintable, aspect_ratio)."""
-        try:
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
-            if pixbuf is None:
-                return None
-            w = pixbuf.get_width()
-            h = pixbuf.get_height()
-            if w <= 0 or h <= 0:
-                return None
-            aspect = float(w) / float(h)
-            if w > max_pixel_size or h > max_pixel_size:
-                ratio = min(max_pixel_size / float(w), max_pixel_size / float(h))
-                nw = max(16, int(round(w * ratio)))
-                nh = max(16, int(round(h * ratio)))
-                scaled = pixbuf.scale_simple(nw, nh, GdkPixbuf.InterpType.HYPER)
-                if scaled is not None:
-                    pixbuf = scaled
-            tex = _pixbuf_to_texture(pixbuf)
-            if aspect >= 1.0:
-                lw = max(16, int(logical_size))
-                lh = max(16, int(round(logical_size / aspect)))
-            else:
-                lh = max(16, int(logical_size))
-                lw = max(16, int(round(logical_size * aspect)))
-            return (CrispArtPaintable(tex, lw, lh), aspect)
-        except Exception as exc:
-            logger.debug("Failed to load aspect artwork from %s: %s", path, exc)
+        sig = _file_sig(path)
+        if sig is None:
             return None
+        cache_key = ("aspect", sig, int(max_pixel_size))
+        cached = _TEXTURE_CACHE.get(cache_key)
+        if cached is not None:
+            tex, aspect = cached
+        else:
+            try:
+                _fmt, orig_w, orig_h = GdkPixbuf.Pixbuf.get_file_info(str(path))
+                pixbuf: GdkPixbuf.Pixbuf | None = None
+                if orig_w > 0 and orig_h > 0 and (orig_w > max_pixel_size or orig_h > max_pixel_size):
+                    ratio = min(max_pixel_size / float(orig_w), max_pixel_size / float(orig_h))
+                    nw = max(16, int(round(orig_w * ratio)))
+                    nh = max(16, int(round(orig_h * ratio)))
+                    pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), nw, nh, False)
+                if pixbuf is None:
+                    pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
+                if pixbuf is None:
+                    return None
+                w = pixbuf.get_width()
+                h = pixbuf.get_height()
+                if w <= 0 or h <= 0:
+                    return None
+                aspect = float(orig_w) / float(orig_h) if (orig_w > 0 and orig_h > 0) else (float(w) / float(h))
+                if w > max_pixel_size or h > max_pixel_size:
+                    ratio = min(max_pixel_size / float(w), max_pixel_size / float(h))
+                    nw = max(16, int(round(w * ratio)))
+                    nh = max(16, int(round(h * ratio)))
+                    scaled = pixbuf.scale_simple(nw, nh, GdkPixbuf.InterpType.BILINEAR)
+                    if scaled is not None:
+                        pixbuf = scaled
+                tex = _pixbuf_to_texture(pixbuf)
+                _TEXTURE_CACHE.put(cache_key, (tex, aspect))
+            except Exception as exc:
+                logger.debug("Failed to load aspect artwork from %s: %s", path, exc)
+                return None
+
+        if aspect >= 1.0:
+            lw = max(16, int(logical_size))
+            lh = max(16, int(round(logical_size / aspect)))
+        else:
+            lh = max(16, int(logical_size))
+            lw = max(16, int(round(logical_size * aspect)))
+        return (CrispArtPaintable(tex, lw, lh), aspect)
 
     @staticmethod
     def load_banner_texture(
         path: Path, max_width: int = 1600, max_height: int = 900
     ) -> Gdk.Texture | None:
         """Load a full-resolution aspect-preserving texture for wide artist banners."""
+        sig = _file_sig(path)
+        if sig is None:
+            return None
+        cache_key = ("banner", sig, int(max_width), int(max_height))
+        cached = _TEXTURE_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
         try:
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
+            _fmt, orig_w, orig_h = GdkPixbuf.Pixbuf.get_file_info(str(path))
+            pixbuf: GdkPixbuf.Pixbuf | None = None
+            if orig_w > 0 and orig_h > 0 and (orig_w > max_width or orig_h > max_height):
+                ratio = min(max_width / float(orig_w), max_height / float(orig_h))
+                nw = max(16, int(round(orig_w * ratio)))
+                nh = max(16, int(round(orig_h * ratio)))
+                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), nw, nh, False)
+            if pixbuf is None:
+                pixbuf = GdkPixbuf.Pixbuf.new_from_file(str(path))
             if pixbuf is None:
                 return None
             w = pixbuf.get_width()
@@ -296,10 +443,152 @@ class ArtworkCache:
                 ratio = min(max_width / float(w), max_height / float(h))
                 nw = max(16, int(round(w * ratio)))
                 nh = max(16, int(round(h * ratio)))
-                scaled = pixbuf.scale_simple(nw, nh, GdkPixbuf.InterpType.HYPER)
+                scaled = pixbuf.scale_simple(nw, nh, GdkPixbuf.InterpType.BILINEAR)
                 if scaled is not None:
                     pixbuf = scaled
-            return _pixbuf_to_texture(pixbuf)
+            tex = _pixbuf_to_texture(pixbuf)
+            _TEXTURE_CACHE.put(cache_key, tex)
+            return tex
         except Exception as exc:
             logger.debug("Failed to load banner artwork from %s: %s", path, exc)
             return None
+
+    @staticmethod
+    def load_blurred_texture(path: Path) -> Gdk.Texture | None:
+        """Create or return a cached soft ambient blurred texture."""
+        sig = _file_sig(path)
+        if sig is None:
+            return None
+        cached = _BLUR_CACHE.get(sig)
+        if cached is not None:
+            return cached
+
+        tex: Gdk.Texture | None = None
+        try:
+            from PIL import Image, ImageFilter  # type: ignore[import-not-found]
+
+            with Image.open(path) as img:
+                rgba = img.convert("RGBA")
+                rgba.thumbnail((160, 160))
+                blurred = rgba.filter(ImageFilter.GaussianBlur(radius=22))
+                w, h = blurred.size
+                data = GLib.Bytes.new(blurred.tobytes())
+                tex = Gdk.MemoryTexture.new(
+                    w, h, Gdk.MemoryFormat.R8G8B8A8, data, w * 4
+                )
+        except Exception:
+            tex = None
+
+        if tex is None:
+            try:
+                pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(str(path), 64, 64, True)
+                if pixbuf is not None:
+                    tex = _pixbuf_to_texture(pixbuf)
+            except Exception as exc:
+                logger.debug("Backdrop blur fallback failed for %s: %s", path, exc)
+                return None
+
+        if tex is not None:
+            _BLUR_CACHE.put(sig, tex)
+        return tex
+
+    def load_crisp_paintable_async(
+        self,
+        path: Path,
+        logical_size: int,
+        on_ready: Callable[[Gdk.Paintable | None], None],
+        *,
+        scale_factor: int = 2,
+    ) -> None:
+        """Return cached crisp paintable immediately, or decode off the main thread."""
+        logical = max(16, int(logical_size))
+        factor = max(1, int(scale_factor))
+        target = max(16, logical * factor)
+        sig = _file_sig(path)
+        if sig is not None:
+            cached = _TEXTURE_CACHE.get(("sq", sig, target, factor > 1))
+            if cached is not None:
+                on_ready(CrispArtPaintable(cached, logical, logical))
+                return
+        self._worker_pool.submit(
+            ArtworkCache.load_crisp_paintable,
+            path,
+            logical,
+            scale_factor=factor,
+            on_success=on_ready,
+            on_error=lambda _exc: on_ready(None),
+        )
+
+    def load_banner_texture_async(
+        self,
+        path: Path,
+        on_ready: Callable[[Gdk.Texture | None], None],
+        *,
+        max_width: int = 1600,
+        max_height: int = 900,
+    ) -> None:
+        """Return cached banner texture immediately, or decode off the main thread."""
+        sig = _file_sig(path)
+        if sig is not None:
+            cached = _TEXTURE_CACHE.get(("banner", sig, int(max_width), int(max_height)))
+            if cached is not None:
+                on_ready(cached)
+                return
+        self._worker_pool.submit(
+            ArtworkCache.load_banner_texture,
+            path,
+            max_width,
+            max_height,
+            on_success=on_ready,
+            on_error=lambda _exc: on_ready(None),
+        )
+
+    def load_aspect_paintable_async(
+        self,
+        path: Path,
+        on_ready: Callable[[tuple[Gdk.Paintable, float] | None], None],
+        *,
+        max_pixel_size: int = 800,
+        logical_size: int = 220,
+    ) -> None:
+        """Return cached aspect paintable immediately, or decode off the main thread."""
+        sig = _file_sig(path)
+        if sig is not None:
+            cached = _TEXTURE_CACHE.get(("aspect", sig, int(max_pixel_size)))
+            if cached is not None:
+                tex, aspect = cached
+                if aspect >= 1.0:
+                    lw = max(16, int(logical_size))
+                    lh = max(16, int(round(logical_size / aspect)))
+                else:
+                    lh = max(16, int(logical_size))
+                    lw = max(16, int(round(logical_size * aspect)))
+                on_ready((CrispArtPaintable(tex, lw, lh), aspect))
+                return
+        self._worker_pool.submit(
+            ArtworkCache.load_aspect_paintable,
+            path,
+            max_pixel_size=max_pixel_size,
+            logical_size=logical_size,
+            on_success=on_ready,
+            on_error=lambda _exc: on_ready(None),
+        )
+
+    def load_blurred_texture_async(
+        self,
+        path: Path,
+        on_ready: Callable[[Gdk.Texture | None], None],
+    ) -> None:
+        """Return cached blurred backdrop immediately, or compute off the main thread."""
+        sig = _file_sig(path)
+        if sig is not None:
+            cached = _BLUR_CACHE.get(sig)
+            if cached is not None:
+                on_ready(cached)
+                return
+        self._worker_pool.submit(
+            ArtworkCache.load_blurred_texture,
+            path,
+            on_success=on_ready,
+            on_error=lambda _exc: on_ready(None),
+        )

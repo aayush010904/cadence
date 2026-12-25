@@ -26,7 +26,7 @@ from cadence.ui.artwork import ArtworkCache
 from cadence.ui.dialogs.playlist_dialog import AddToPlaylistDialog
 from cadence.ui.errors import friendly_error_message
 from cadence.ui.player_bar import format_duration
-from cadence.ui.queue_lyrics_pane import QueueLyricsPane, _create_blurred_texture
+from cadence.ui.queue_lyrics_pane import QueueLyricsPane
 
 _HERO_ART_WIDE = 340
 _HERO_ART_COMPACT = 220
@@ -73,6 +73,11 @@ class NowPlayingView(Gtk.Overlay):
         self._user_scrub_until: float = 0.0
         self._seek_debounce_id: int | None = None
         self._pending_seek_target: float = 0.0
+        self._current_duration: float = 0.0
+        self._last_elapsed_text: str = "0:00"
+        self._last_duration_text: str = "0:00"
+        self._latest_pos_sec: float = 0.0
+        self._latest_dur_sec: float = 0.0
         self._current_thumb_url: str | None = None
         self._current_track: Track | None = None
         self._syncing_controls = False
@@ -549,12 +554,16 @@ class NowPlayingView(Gtk.Overlay):
         self._player.connect("position-updated", self._on_position_updated)
         self._player.connect("duration-changed", self._on_duration_changed)
         self._player.connect("queue-changed", lambda _p: self._sync_queue_controls())
+        self.connect("map", self._on_mapped)
         if self._settings is not None:
             self._settings.connect("changed::volume", self._on_settings_volume_changed)
             self._settings.connect(
                 "changed::blurred-backdrop",
                 lambda *_: self._refresh_backdrop(),
             )
+
+    def _on_mapped(self, _widget: Gtk.Widget) -> None:
+        self._apply_position_ui(self._latest_pos_sec, self._latest_dur_sec)
 
     def _on_track_liked_changed(self, _player: Any, video_id: str, liked: bool) -> None:
         if self._current_track is not None and self._current_track.video_id == video_id:
@@ -810,15 +819,18 @@ class NowPlayingView(Gtk.Overlay):
         )
 
     def _apply_artwork(self, path: Path, url: str) -> None:
-        loaded = ArtworkCache.load_aspect_paintable(
-            path, max_pixel_size=900, logical_size=220
-        )
-        if loaded is not None:
+        def _on_loaded(loaded: tuple[Gdk.Paintable, float] | None) -> None:
+            if self._current_thumb_url != url or loaded is None:
+                return
             paintable, aspect = loaded
             # Clamp extreme aspect ratios slightly while keeping full image uncropped
             self._art_aspect.set_ratio(max(0.65, min(1.85, aspect)))
             self._art_picture.set_paintable(paintable)
             self._art_stack.set_visible_child_name("image")
+
+        self._artwork_cache.load_aspect_paintable_async(
+            path, _on_loaded, max_pixel_size=900, logical_size=220
+        )
 
         use_blur = True
         if self._settings is not None:
@@ -835,7 +847,7 @@ class NowPlayingView(Gtk.Overlay):
             if self._current_thumb_url == url:
                 self._backdrop_picture.set_paintable(blurred)
 
-        self._worker_pool.submit(_create_blurred_texture, path, on_success=_on_blur)
+        self._artwork_cache.load_blurred_texture_async(path, _on_blur)
 
     def _on_state_changed(self, _player: Any, state_str: str) -> None:
         try:
@@ -860,16 +872,38 @@ class NowPlayingView(Gtk.Overlay):
 
     def _on_duration_changed(self, _player: Any, duration_sec: float) -> None:
         if duration_sec > 0:
-            self._seek_adj.set_upper(max(1.0, float(duration_sec)))
-            self._duration_label.set_text(format_duration(duration_sec))
+            self._latest_dur_sec = float(duration_sec)
+            if self.get_mapped():
+                self._apply_duration_ui(self._latest_dur_sec)
 
-    def _on_position_updated(self, _player: Any, pos_sec: float, dur_sec: float) -> None:
+    def _apply_duration_ui(self, dur_sec: float) -> None:
+        if dur_sec <= 0:
+            return
+        if abs(dur_sec - self._current_duration) > 0.05:
+            self._current_duration = dur_sec
+            self._seek_adj.set_upper(max(1.0, dur_sec))
+        dur_text = format_duration(dur_sec)
+        if dur_text != self._last_duration_text:
+            self._last_duration_text = dur_text
+            self._duration_label.set_text(dur_text)
+
+    def _apply_position_ui(self, pos_sec: float, dur_sec: float) -> None:
         if dur_sec > 0:
-            self._seek_adj.set_upper(max(1.0, float(dur_sec)))
-            self._duration_label.set_text(format_duration(dur_sec))
+            self._apply_duration_ui(dur_sec)
         if time.monotonic() >= self._user_scrub_until:
             self._seek_adj.set_value(max(0.0, min(pos_sec, self._seek_adj.get_upper())))
-            self._elapsed_label.set_text(format_duration(pos_sec))
+            elapsed_text = format_duration(pos_sec)
+            if elapsed_text != self._last_elapsed_text:
+                self._last_elapsed_text = elapsed_text
+                self._elapsed_label.set_text(elapsed_text)
+
+    def _on_position_updated(self, _player: Any, pos_sec: float, dur_sec: float) -> None:
+        self._latest_pos_sec = float(pos_sec)
+        if dur_sec > 0:
+            self._latest_dur_sec = float(dur_sec)
+        if not self.get_mapped():
+            return
+        self._apply_position_ui(self._latest_pos_sec, self._latest_dur_sec)
 
     def _on_seek_released(self, *_args: Any) -> None:
         if self._seek_debounce_id is not None:

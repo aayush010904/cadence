@@ -87,26 +87,39 @@ def load_picture_async(
     *,
     banner: bool = False,
 ) -> None:
-    """Populate a Gtk.Picture from ArtworkCache with crisp 2x HiDPI scaling."""
+    """Populate a Gtk.Picture from ArtworkCache using LRU cache and off-thread decode."""
     picture._expected_art_url = url  # type: ignore[attr-defined]
     if not url:
         if stack is not None:
             stack.set_visible_child_name("placeholder")
         return
 
-    def _load_tex(path: Path) -> Any:
-        if banner:
-            return ArtworkCache.load_banner_texture(path)
-        return ArtworkCache.load_crisp_paintable(path, size, scale_factor=2)
+    applied_sync = False
 
-    cached = artwork_cache.get_cached_path(url)
-    if cached is not None:
-        tex = _load_tex(cached)
+    def _apply_paintable(tex: Any) -> None:
+        nonlocal applied_sync
+        if getattr(picture, "_expected_art_url", None) != url:
+            return
         if tex is not None:
+            applied_sync = True
             picture.set_paintable(tex)
             if stack is not None:
                 stack.set_visible_child_name("image")
-            return
+
+    def _decode_path(path: Path) -> None:
+        if banner:
+            artwork_cache.load_banner_texture_async(path, _apply_paintable)
+        else:
+            artwork_cache.load_crisp_paintable_async(
+                path, size, _apply_paintable, scale_factor=2
+            )
+
+    cached = artwork_cache.get_cached_path(url)
+    if cached is not None:
+        _decode_path(cached)
+        if not applied_sync and stack is not None:
+            stack.set_visible_child_name("placeholder")
+        return
 
     if stack is not None:
         stack.set_visible_child_name("placeholder")
@@ -114,11 +127,7 @@ def load_picture_async(
     def _on_ready(path: Path) -> None:
         if getattr(picture, "_expected_art_url", None) != url:
             return
-        tex = _load_tex(path)
-        if tex is not None:
-            picture.set_paintable(tex)
-            if stack is not None:
-                stack.set_visible_child_name("image")
+        _decode_path(path)
 
     artwork_cache.fetch(url, _on_ready)
 
@@ -366,6 +375,7 @@ def make_track_row(
     settings: Gio.Settings | None = None,
     owned_playlist_id: str | None = None,
     show_artwork: bool = True,
+    downloaded_ids: set[str] | None = None,
     on_play: Callable[[Track], None],
     on_open_album: Callable[[Album], None] | None = None,
     on_open_artist_ref: ArtistOpenCallback | None = None,
@@ -517,9 +527,15 @@ def make_track_row(
     meta_box.append(sub_row)
     hbox.append(meta_box)
 
-    is_local = (
-        track.local_path is not None and track.local_path.is_file()
-    ) or (storage.get_local_audio_path(track.video_id) is not None)
+    if downloaded_ids is not None:
+        is_local = (
+            (track.local_path is not None and track.local_path.is_file())
+            or (track.video_id in downloaded_ids)
+        )
+    else:
+        is_local = (
+            track.local_path is not None and track.local_path.is_file()
+        ) or (storage.get_local_audio_path(track.video_id) is not None)
     dl_badge = Gtk.Image.new_from_icon_name("emblem-ok-symbolic")
     dl_badge.set_tooltip_text("Available offline")
     dl_badge.add_css_class("accent")
@@ -587,196 +603,64 @@ def make_track_row(
     menu_btn.add_css_class("circular")
     menu_btn.set_tooltip_text("Track Actions")
 
-    popover = Gtk.Popover()
-    pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-    pop_box.set_margin_top(6)
-    pop_box.set_margin_bottom(6)
-    pop_box.set_margin_start(6)
-    pop_box.set_margin_end(6)
-
-    def _add_menu_action(label: str, cb: Callable[[], None]) -> Gtk.Button:
-        b = Gtk.Button(label=label)
-        b.add_css_class("flat")
-        lbl = b.get_child()
-        if isinstance(lbl, Gtk.Label):
-            lbl.set_xalign(0.0)
-        b.connect("clicked", lambda _btn: (popover.popdown(), cb()))
-        pop_box.append(b)
-        return b
-
-    _add_menu_action("Play Now", lambda: on_play(track))
-    _add_menu_action(
-        "Play Next",
-        lambda: (
-            player.queue.play_next(track),
-            player.emit("queue-changed"),
-            on_toast(f"Playing '{track.title}' next") if on_toast else None,
-        ),
-    )
-    _add_menu_action(
-        "Add to Queue",
-        lambda: (
-            player.queue.add_to_queue(track),
-            player.emit("queue-changed"),
-            on_toast(f"Added '{track.title}' to queue") if on_toast else None,
-        ),
-    )
-    _add_menu_action("Like / Unlike", lambda: _toggle_like())
-
-    def _open_add_to_playlist() -> None:
-        dlg = AddToPlaylistDialog(
-            track=track,
-            ytm_client=ytm_client,
-            worker_pool=worker_pool,
-            on_added=lambda title: (
-                on_toast(f"Added to '{title}'") if on_toast else None
-            ),
-            on_error=lambda exc: (
-                on_auth_expired()
-                if isinstance(exc, AuthExpiredError) and on_auth_expired
-                else (
-                    on_toast(friendly_error_message(exc, context="playlist"))
-                    if on_toast
-                    else None
-                )
-            ),
-        )
-        root = row.get_root()
-        dlg.present(root if isinstance(root, Gtk.Widget) else row)
-
-    _add_menu_action("Add to Playlist…", _open_add_to_playlist)
-
-    dl_action_btn = Gtk.Button()
-    dl_action_btn.add_css_class("flat")
-    dl_lbl = dl_action_btn.get_child()
-    if isinstance(dl_lbl, Gtk.Label):
-        dl_lbl.set_xalign(0.0)
+    dl_action_btn_ref: list[Gtk.Button | None] = [None]
 
     def _sync_dl_btn_label() -> None:
         has_file = storage.get_local_audio_path(track.video_id) is not None
-        dl_action_btn.set_label("Delete Download" if has_file else "Download Offline")
+        btn = dl_action_btn_ref[0]
+        if btn is not None:
+            btn.set_label("Delete Download" if has_file else "Download Offline")
         dl_badge.set_visible(has_file)
 
-    def _on_download_toggle(_b: Gtk.Button) -> None:
-        popover.popdown()
-        has_file = storage.get_local_audio_path(track.video_id) is not None
-        if has_file:
-            def _delete() -> None:
-                storage.delete_download(track.video_id)
-                track.local_path = None
-                track.is_explicit_download = False
+    def _build_track_popover(btn: Gtk.MenuButton) -> None:
+        if btn.get_popover() is not None:
+            _sync_dl_btn_label()
+            return
 
-            def _deleted(_res: Any) -> None:
-                _sync_dl_btn_label()
-                if on_download_changed is not None:
-                    on_download_changed(track)
-                if on_toast is not None:
-                    on_toast(f"Removed download for '{track.title}'")
+        popover = Gtk.Popover()
+        pop_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        pop_box.set_margin_top(6)
+        pop_box.set_margin_bottom(6)
+        pop_box.set_margin_start(6)
+        pop_box.set_margin_end(6)
 
-            worker_pool.submit(_delete, on_success=_deleted)
-        else:
-            quality = _quality_from_settings(settings)
-            if on_toast is not None:
-                on_toast(f"Downloading '{track.title}'…")
+        def _add_menu_action(label: str, cb: Callable[[], None]) -> Gtk.Button:
+            b = Gtk.Button(label=label)
+            b.add_css_class("flat")
+            lbl = b.get_child()
+            if isinstance(lbl, Gtk.Label):
+                lbl.set_xalign(0.0)
+            b.connect("clicked", lambda _btn: (popover.popdown(), cb()))
+            pop_box.append(b)
+            return b
 
-            def _dl() -> Path:
-                return stream_resolver.download_track(
-                    track, quality=quality, explicit=True
-                )
+        _add_menu_action("Play Now", lambda: on_play(track))
+        _add_menu_action(
+            "Play Next",
+            lambda: (
+                player.queue.play_next(track),
+                player.emit("queue-changed"),
+                on_toast(f"Playing '{track.title}' next") if on_toast else None,
+            ),
+        )
+        _add_menu_action(
+            "Add to Queue",
+            lambda: (
+                player.queue.add_to_queue(track),
+                player.emit("queue-changed"),
+                on_toast(f"Added '{track.title}' to queue") if on_toast else None,
+            ),
+        )
+        _add_menu_action("Like / Unlike", lambda: _toggle_like())
 
-            def _done(path: Path) -> None:
-                track.local_path = path
-                track.is_explicit_download = True
-                _sync_dl_btn_label()
-                if on_download_changed is not None:
-                    on_download_changed(track)
-                if on_toast is not None:
-                    on_toast(f"Downloaded '{track.title}'")
-
-            def _err(exc: Exception) -> None:
-                if on_toast is not None:
-                    on_toast(friendly_error_message(exc, context="download"))
-
-            worker_pool.submit(_dl, on_success=_done, on_error=_err)
-
-    _sync_dl_btn_label()
-    dl_action_btn.connect("clicked", _on_download_toggle)
-    pop_box.append(dl_action_btn)
-
-    def _start_radio() -> None:
-        def _fetch() -> list[Track]:
-            return ytm_client.get_watch_playlist(track.video_id, limit=25)
-
-        def _done(radio_tracks: list[Track]) -> None:
-            combined = [track] + [
-                t for t in radio_tracks if t.video_id != track.video_id
-            ]
-            player.play_queue(combined, start_index=0)
-            if on_toast is not None:
-                on_toast(f"Started radio from '{track.title}'")
-
-        def _err(exc: Exception) -> None:
-            if isinstance(exc, NetworkOfflineError) and on_toast is not None:
-                on_toast("Radio requires an internet connection")
-            elif on_toast is not None:
-                on_toast(friendly_error_message(exc, context="radio"))
-
-        worker_pool.submit(_fetch, on_success=_done, on_error=_err)
-
-    _add_menu_action("Start Radio", _start_radio)
-
-    if artist_pairs and on_open_artist_ref is not None:
-        if len(artist_pairs) == 1:
-            _add_menu_action(
-                f"Go to Artist ({artist_pairs[0][0]})",
-                lambda: on_open_artist_ref(artist_pairs[0][0], artist_pairs[0][1]),
-            )
-        else:
-            for a_name, a_cid in artist_pairs[:3]:
-                _add_menu_action(
-                    f"Go to Artist: {a_name}",
-                    lambda n=a_name, c=a_cid: on_open_artist_ref(n, c),
-                )
-
-    if (track.album_id and on_open_album is not None) or (
-        track.album and on_open_album_ref is not None
-    ):
-        def _go_album() -> None:
-            if track.album_id and on_open_album is not None:
-                on_open_album(
-                    Album(
-                        browse_id=track.album_id,
-                        title=track.album or "Album",
-                        artists=list(track.artists),
-                        artist_ids=list(track.artist_ids),
-                        thumbnail_url=track.thumbnail_url,
-                    )
-                )
-            elif track.album and on_open_album_ref is not None:
-                on_open_album_ref(
-                    track.album, track.album_id, list(track.artists), track.thumbnail_url
-                )
-
-        _add_menu_action("Go to Album", _go_album)
-
-    if owned_playlist_id and track.set_video_id:
-        def _remove_from_pl() -> None:
-            item = {
-                "videoId": track.video_id,
-                "setVideoId": track.set_video_id or "",
-            }
-
-            def _done(_ok: bool) -> None:
-                if on_removed_from_playlist is not None:
-                    on_removed_from_playlist(track)
-                if on_toast is not None:
-                    on_toast(f"Removed '{track.title}' from playlist")
-
-            worker_pool.submit(
-                ytm_client.remove_playlist_items,
-                owned_playlist_id,
-                [item],
-                on_success=_done,
+        def _open_add_to_playlist() -> None:
+            dlg = AddToPlaylistDialog(
+                track=track,
+                ytm_client=ytm_client,
+                worker_pool=worker_pool,
+                on_added=lambda title: (
+                    on_toast(f"Added to '{title}'") if on_toast else None
+                ),
                 on_error=lambda exc: (
                     on_auth_expired()
                     if isinstance(exc, AuthExpiredError) and on_auth_expired
@@ -787,11 +671,155 @@ def make_track_row(
                     )
                 ),
             )
+            root = row.get_root()
+            dlg.present(root if isinstance(root, Gtk.Widget) else row)
 
-        _add_menu_action("Remove from Playlist", _remove_from_pl)
+        _add_menu_action("Add to Playlist…", _open_add_to_playlist)
 
-    popover.set_child(pop_box)
-    menu_btn.set_popover(popover)
+        dl_action_btn = Gtk.Button()
+        dl_action_btn.add_css_class("flat")
+        dl_lbl = dl_action_btn.get_child()
+        if isinstance(dl_lbl, Gtk.Label):
+            dl_lbl.set_xalign(0.0)
+        dl_action_btn_ref[0] = dl_action_btn
+
+        def _on_download_toggle(_b: Gtk.Button) -> None:
+            popover.popdown()
+            has_file = storage.get_local_audio_path(track.video_id) is not None
+            if has_file:
+                def _delete() -> None:
+                    storage.delete_download(track.video_id)
+                    track.local_path = None
+                    track.is_explicit_download = False
+
+                def _deleted(_res: Any) -> None:
+                    _sync_dl_btn_label()
+                    if on_download_changed is not None:
+                        on_download_changed(track)
+                    if on_toast is not None:
+                        on_toast(f"Removed download for '{track.title}'")
+
+                worker_pool.submit(_delete, on_success=_deleted)
+            else:
+                quality = _quality_from_settings(settings)
+                if on_toast is not None:
+                    on_toast(f"Downloading '{track.title}'…")
+
+                def _dl() -> Path:
+                    return stream_resolver.download_track(
+                        track, quality=quality, explicit=True
+                    )
+
+                def _done(path: Path) -> None:
+                    track.local_path = path
+                    track.is_explicit_download = True
+                    _sync_dl_btn_label()
+                    if on_download_changed is not None:
+                        on_download_changed(track)
+                    if on_toast is not None:
+                        on_toast(f"Downloaded '{track.title}'")
+
+                def _err(exc: Exception) -> None:
+                    if on_toast is not None:
+                        on_toast(friendly_error_message(exc, context="download"))
+
+                worker_pool.submit(_dl, on_success=_done, on_error=_err)
+
+        _sync_dl_btn_label()
+        dl_action_btn.connect("clicked", _on_download_toggle)
+        pop_box.append(dl_action_btn)
+
+        def _start_radio() -> None:
+            def _fetch() -> list[Track]:
+                return ytm_client.get_watch_playlist(track.video_id, limit=25)
+
+            def _done(radio_tracks: list[Track]) -> None:
+                combined = [track] + [
+                    t for t in radio_tracks if t.video_id != track.video_id
+                ]
+                player.play_queue(combined, start_index=0)
+                if on_toast is not None:
+                    on_toast(f"Started radio from '{track.title}'")
+
+            def _err(exc: Exception) -> None:
+                if isinstance(exc, NetworkOfflineError) and on_toast is not None:
+                    on_toast("Radio requires an internet connection")
+                elif on_toast is not None:
+                    on_toast(friendly_error_message(exc, context="radio"))
+
+            worker_pool.submit(_fetch, on_success=_done, on_error=_err)
+
+        _add_menu_action("Start Radio", _start_radio)
+
+        if artist_pairs and on_open_artist_ref is not None:
+            if len(artist_pairs) == 1:
+                _add_menu_action(
+                    f"Go to Artist ({artist_pairs[0][0]})",
+                    lambda: on_open_artist_ref(artist_pairs[0][0], artist_pairs[0][1]),
+                )
+            else:
+                for a_name, a_cid in artist_pairs[:3]:
+                    _add_menu_action(
+                        f"Go to Artist: {a_name}",
+                        lambda n=a_name, c=a_cid: on_open_artist_ref(n, c),
+                    )
+
+        if (track.album_id and on_open_album is not None) or (
+            track.album and on_open_album_ref is not None
+        ):
+            def _go_album() -> None:
+                if track.album_id and on_open_album is not None:
+                    on_open_album(
+                        Album(
+                            browse_id=track.album_id,
+                            title=track.album or "Album",
+                            artists=list(track.artists),
+                            artist_ids=list(track.artist_ids),
+                            thumbnail_url=track.thumbnail_url,
+                        )
+                    )
+                elif track.album and on_open_album_ref is not None:
+                    on_open_album_ref(
+                        track.album, track.album_id, list(track.artists), track.thumbnail_url
+                    )
+
+            _add_menu_action("Go to Album", _go_album)
+
+        if owned_playlist_id and track.set_video_id:
+            def _remove_from_pl() -> None:
+                item = {
+                    "videoId": track.video_id,
+                    "setVideoId": track.set_video_id or "",
+                }
+
+                def _done(_ok: bool) -> None:
+                    if on_removed_from_playlist is not None:
+                        on_removed_from_playlist(track)
+                    if on_toast is not None:
+                        on_toast(f"Removed '{track.title}' from playlist")
+
+                worker_pool.submit(
+                    ytm_client.remove_playlist_items,
+                    owned_playlist_id,
+                    [item],
+                    on_success=_done,
+                    on_error=lambda exc: (
+                        on_auth_expired()
+                        if isinstance(exc, AuthExpiredError) and on_auth_expired
+                        else (
+                            on_toast(friendly_error_message(exc, context="playlist"))
+                            if on_toast
+                            else None
+                        )
+                    ),
+                )
+
+            _add_menu_action("Remove from Playlist", _remove_from_pl)
+
+        popover.set_child(pop_box)
+        btn.set_popover(popover)
+
+    menu_btn.set_create_popup_func(_build_track_popover)
     hbox.append(menu_btn)
 
     row.set_child(hbox)
@@ -1764,6 +1792,7 @@ class DetailView(Gtk.Box):
                 self._player.play_queue(tracks, start_index=idx)
 
         listbox.connect("row-activated", _on_row_activated)
+        downloaded_ids = self._storage.get_downloaded_video_ids()
 
         for idx, track in enumerate(tracks):
             def _on_removed(removed_track: Track, pl: Playlist | None = playlist_ref) -> None:
@@ -1784,6 +1813,7 @@ class DetailView(Gtk.Box):
                 settings=self._settings,
                 owned_playlist_id=owned_playlist_id,
                 show_artwork=show_artwork,
+                downloaded_ids=downloaded_ids,
                 on_play=lambda t, lst=tracks: self._player.play_queue(
                     lst, start_index=lst.index(t) if t in lst else 0
                 ),

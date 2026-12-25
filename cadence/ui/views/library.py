@@ -389,6 +389,7 @@ class LibraryView(Gtk.Box):
                 else 0,
             ),
         )
+        downloaded_ids = self._storage.get_downloaded_video_ids()
         for idx, track in enumerate(tracks):
             row = make_track_row(
                 track,
@@ -400,6 +401,7 @@ class LibraryView(Gtk.Box):
                 player=self._player,
                 worker_pool=self._worker_pool,
                 settings=self._settings,
+                downloaded_ids=downloaded_ids,
                 on_play=lambda t, lst=tracks: self._player.play_queue(
                     lst, start_index=lst.index(t) if t in lst else 0
                 ),

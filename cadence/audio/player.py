@@ -29,6 +29,7 @@ logger = logging.getLogger("cadence.audio.player")
 _CANCEL_RESOLVE = "player-resolve"
 _CANCEL_PREFETCH = "player-prefetch"
 _CANCEL_AUTOPLAY = "player-autoplay"
+_CANCEL_WARM = "player-warm"
 _POSITION_POLL_INTERVAL_MS = 500
 
 
@@ -47,10 +48,18 @@ def _is_http_403_error(err: Any, debug: str | None) -> bool:
     if message:
         parts.append(str(message))
     combined = " ".join(parts).lower()
-    return (
-        "403" in combined
-        or "forbidden" in combined
-        or "expired" in combined
+    return any(
+        marker in combined
+        for marker in (
+            "403",
+            "410",
+            "416",
+            "forbidden",
+            "expired",
+            "gone",
+            "connection terminated",
+            "server does not accept range",
+        )
     )
 
 
@@ -534,18 +543,28 @@ class AudioPlayer(GObject.Object):
         """Pre-resolve a track's stream URL in the background for instant playback."""
         if self._shutdown or not track.video_id:
             return
+        with self._lock:
+            # Never compete with an actively buffering track that the user just clicked
+            if (
+                self._state == PlaybackState.BUFFERING
+                and self._active_track is not None
+                and self._active_track.video_id != track.video_id
+            ):
+                return
         quality = self._get_audio_quality()
         get_cached = getattr(self._resolver, "get_cached", None)
         if callable(get_cached):
             cached = get_cached(track.video_id, quality=quality)
             if isinstance(cached, ResolvedStream):
                 return
+        self._worker_pool.cancel_key_generation(_CANCEL_WARM)
         self._worker_pool.submit(
             self._resolver.resolve,
             track.video_id,
             quality=quality,
             force_refresh=False,
             on_error=lambda _exc: None,
+            cancel_key=_CANCEL_WARM,
         )
 
     def previous(self) -> None:
@@ -571,6 +590,7 @@ class AudioPlayer(GObject.Object):
         self._worker_pool.cancel_key_generation(_CANCEL_RESOLVE)
         self._worker_pool.cancel_key_generation(_CANCEL_PREFETCH)
         self._worker_pool.cancel_key_generation(_CANCEL_AUTOPLAY)
+        self._worker_pool.cancel_key_generation(_CANCEL_WARM)
 
         if self._settings is not None and self._settings_handler_id is not None:
             self._settings.disconnect(self._settings_handler_id)
@@ -620,6 +640,7 @@ class AudioPlayer(GObject.Object):
     ) -> None:
         self._worker_pool.cancel_key_generation(_CANCEL_RESOLVE)
         self._worker_pool.cancel_key_generation(_CANCEL_PREFETCH)
+        self._worker_pool.cancel_key_generation(_CANCEL_WARM)
         self._stop_position_timer()
 
         target_pos = float(start_pos) if start_pos > 0.0 else 0.0
@@ -912,11 +933,17 @@ class AudioPlayer(GObject.Object):
             return
 
         user_agent: str | None = None
+        extra_headers: list[tuple[str, str]] = []
         for key, value in stream.http_headers.items():
-            if key.lower() == "user-agent" and value:
+            if not value:
+                continue
+            if key.lower() == "user-agent":
                 user_agent = value
-                break
-        if hasattr(source, "find_property"):
+            else:
+                extra_headers.append((key, value))
+
+        has_find_prop = hasattr(source, "find_property")
+        if has_find_prop:
             try:
                 if source.find_property("keep-alive") is not None:
                     source.set_property("keep-alive", True)
@@ -925,10 +952,20 @@ class AudioPlayer(GObject.Object):
             except Exception:
                 pass
 
+            if extra_headers:
+                try:
+                    if source.find_property("extra-headers") is not None:
+                        hdr_struct = Gst.Structure.new_empty("extra-headers")
+                        for h_key, h_val in extra_headers:
+                            hdr_struct.set_value(h_key, h_val)
+                        source.set_property("extra-headers", hdr_struct)
+                except Exception as exc:
+                    logger.debug("Failed to apply extra-headers on source: %s", exc)
+
         if not user_agent:
             return
 
-        if hasattr(source, "find_property"):
+        if has_find_prop:
             try:
                 if source.find_property("user-agent") is None:
                     return

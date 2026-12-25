@@ -394,6 +394,8 @@ class ThemeManager:
         self._scale_provider: Gtk.CssProvider | None = None
         self._style_manager: Adw.StyleManager | None = None
         self._scale_listeners: list[Any] = []
+        self._last_dynamic_css_state: tuple[int, str] | None = None
+        self._last_scale_css_state: tuple[int, str] | None = None
 
         display = Gdk.Display.get_default()
         if display is not None:
@@ -487,7 +489,11 @@ class ThemeManager:
         pct = self.get_ui_scale()
         density = self.get_ui_density()
         if self._scale_provider is not None:
-            self._scale_provider.load_from_string(build_scale_css(pct, density))
+            scale_css = build_scale_css(pct, density)
+            scale_state = (id(self._scale_provider), scale_css)
+            if scale_state != self._last_scale_css_state:
+                self._scale_provider.load_from_string(scale_css)
+                self._last_scale_css_state = scale_state
 
         alive: list[weakref.ref[Gtk.Window]] = []
         for ref in self._windows:
@@ -595,7 +601,10 @@ class ThemeManager:
         else:
             css = build_dynamic_css(palette, is_dark=is_dark, is_oled=is_oled)
 
-        self._provider.load_from_string(css)
+        dynamic_state = (id(self._provider), css)
+        if dynamic_state != self._last_dynamic_css_state:
+            self._provider.load_from_string(css)
+            self._last_dynamic_css_state = dynamic_state
 
     def attach_window(self, window: Gtk.Window) -> None:
         """Register a window so .oled-mode and scaling classes stay synchronized with settings."""

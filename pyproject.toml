@@ -12,7 +12,7 @@ authors = [{name = "Aayush Chauhan"}]
 requires-python = ">=3.11"
 dependencies = [
     "ytmusicapi",
-    "yt-dlp",
+    "yt-dlp[default]>=2026.12.12",
     "requests",
     "secretstorage",
 ]

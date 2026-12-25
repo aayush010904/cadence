@@ -325,6 +325,10 @@ class CadenceApplication(Adw.Application):
         storage = self._storage
         ytm_client = self._ytm_client
         resolver = self._stream_resolver
+        player = self._player
+        restored_track = self._queue.current_track if self._queue is not None else None
+        if player is not None and restored_track is not None:
+            player.warm_track(restored_track)
 
         def _startup_sync() -> None:
             try:
