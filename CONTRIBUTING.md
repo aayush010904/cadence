@@ -19,6 +19,12 @@ Thank you for helping improve **Cadence**! Whether you're testing on a new Linux
    meson test -C build --verbose
    ```
 
+## Packaging & Releases
+
+The [`Packages`](.github/workflows/packages.yml) workflow builds the Flatpak bundle and AppImage for every pull request and push to `main`; download them from the run's **Artifacts**. Publishing a GitHub release builds them from its tag and attaches both files, plus `SHA256SUMS`, to that release.
+
+To build the AppImage locally, see the `podman` commands at the top of [`build-aux/appimage/build.sh`](build-aux/appimage/build.sh) and [`smoke-test.sh`](build-aux/appimage/smoke-test.sh).
+
 ## Architecture & Coding Guidelines
 
 - **Pure Python Core (`cadence/core/`):** Never import `Gtk`, `Adw`, `Gdk`, or `Gsk` in `cadence/core/`. Core logic must remain 100% headlessly unit-testable (enforced by `tests/test_core_isolation.py`).
