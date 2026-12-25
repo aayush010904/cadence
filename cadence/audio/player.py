@@ -59,6 +59,7 @@ class AudioPlayer(GObject.Object):
 
     __gsignals__ = {
         "track-changed": (GObject.SignalFlags.RUN_FIRST, None, (object,)),
+        "track-liked-changed": (GObject.SignalFlags.RUN_FIRST, None, (str, bool)),
         "state-changed": (GObject.SignalFlags.RUN_FIRST, None, (str,)),
         "position-updated": (GObject.SignalFlags.RUN_FIRST, None, (float, float)),
         "duration-changed": (GObject.SignalFlags.RUN_FIRST, None, (float,)),
@@ -100,6 +101,7 @@ class AudioPlayer(GObject.Object):
 
         self._playback_generation = 0
         self._pending_seek_sec: float | None = None
+        self._stream_has_played = False
         self._retry_attempted = False
         self._scrobbled_current_play = False
         self._touched_current_play = False
@@ -124,6 +126,13 @@ class AudioPlayer(GObject.Object):
             raise RuntimeError("Failed to create GStreamer playbin3 element")
 
         self._playbin.set_property("volume", self._volume)
+        # Tune playbin3 buffer-duration for snappy millisecond-level playback start
+        if hasattr(self._playbin, "find_property"):
+            try:
+                if self._playbin.find_property("buffer-duration") is not None:
+                    self._playbin.set_property("buffer-duration", int(2 * Gst.SECOND))
+            except Exception:
+                pass
         self._playbin.connect("about-to-finish", self._on_about_to_finish)
         self._playbin.connect("source-setup", self._on_source_setup)
 
@@ -275,11 +284,11 @@ class AudioPlayer(GObject.Object):
             if self._state == new_state:
                 return
             self._state = new_state
+        self.emit("state-changed", new_state.value)
         if new_state == PlaybackState.PLAYING:
             self._start_position_timer()
-        elif new_state in (PlaybackState.PAUSED, PlaybackState.STOPPED):
+        elif new_state in (PlaybackState.BUFFERING, PlaybackState.PAUSED, PlaybackState.STOPPED):
             self._stop_position_timer()
-        self.emit("state-changed", new_state.value)
 
     def _start_position_timer(self) -> None:
         with self._lock:
@@ -302,17 +311,20 @@ class AudioPlayer(GObject.Object):
             shutdown = self._shutdown
             state = self._state
             track = self._active_track
+            stream_ready = self._stream_has_played
             if shutdown or state == PlaybackState.STOPPED or track is None:
                 self._position_timer_id = None
                 return False
+
+        if state != PlaybackState.PLAYING or not stream_ready:
+            return True
 
         pos = self.position
         dur = self.duration
         self.emit("position-updated", float(pos), float(dur))
 
-        if state == PlaybackState.PLAYING:
-            self._maybe_trigger_scrobble(track, pos)
-            self._maybe_touch_played(track)
+        self._maybe_trigger_scrobble(track, pos)
+        self._maybe_touch_played(track)
 
         return True
 
@@ -499,8 +511,52 @@ class AudioPlayer(GObject.Object):
 
         self.stop()
 
+    def notify_track_liked(self, video_id: str, liked: bool) -> None:
+        """Synchronize liked state across active track, queue, and all UI listeners."""
+        with self._lock:
+            if self._active_track is not None and self._active_track.video_id == video_id:
+                self._active_track.is_liked = liked
+            for t in self._queue.tracks:
+                if t.video_id == video_id:
+                    t.is_liked = liked
+        self.emit("track-liked-changed", video_id, bool(liked))
+
+    def play_index(self, index: int) -> None:
+        """Jump directly to `index` in the current queue and start from 0:00."""
+        with self._lock:
+            target = self._queue.jump_to(index)
+        self.emit("queue-changed")
+        if target is None:
+            return
+        self._start_resolve_track(target, start_pos=0.0, is_retry=False)
+
+    def warm_track(self, track: Track) -> None:
+        """Pre-resolve a track's stream URL in the background for instant playback."""
+        if self._shutdown or not track.video_id:
+            return
+        quality = self._get_audio_quality()
+        get_cached = getattr(self._resolver, "get_cached", None)
+        if callable(get_cached):
+            cached = get_cached(track.video_id, quality=quality)
+            if isinstance(cached, ResolvedStream):
+                return
+        self._worker_pool.submit(
+            self._resolver.resolve,
+            track.video_id,
+            quality=quality,
+            force_refresh=False,
+            on_error=lambda _exc: None,
+        )
+
     def previous(self) -> None:
-        """Move to the previous track in the queue (or restart current track at start)."""
+        """Restart current track if past 3s, otherwise move to previous track."""
+        if (
+            self._state in (PlaybackState.PLAYING, PlaybackState.PAUSED)
+            and self.current_track is not None
+            and self.position > 3.0
+        ):
+            self.seek(0.0)
+            return
         with self._lock:
             prev_t = self._queue.prev_track()
         if prev_t is not None:
@@ -564,6 +620,10 @@ class AudioPlayer(GObject.Object):
     ) -> None:
         self._worker_pool.cancel_key_generation(_CANCEL_RESOLVE)
         self._worker_pool.cancel_key_generation(_CANCEL_PREFETCH)
+        self._stop_position_timer()
+
+        target_pos = float(start_pos) if start_pos > 0.0 else 0.0
+        initial_dur = float(track.duration_sec) if track.duration_sec > 0 else 0.0
 
         with self._lock:
             self._playback_generation += 1
@@ -573,15 +633,25 @@ class AudioPlayer(GObject.Object):
             self._prefetched_stream = None
             self._pending_gapless_track = None
             self._pending_gapless_stream = None
-            self._pending_seek_sec = float(start_pos) if start_pos > 0.0 else None
-            self._last_position_sec = float(start_pos) if start_pos > 0.0 else 0.0
-            self._last_duration_sec = float(track.duration_sec) if track.duration_sec > 0 else 0.0
+            self._stream_has_played = False
+            self._pending_seek_sec = target_pos if target_pos > 0.0 else None
+            self._last_position_sec = target_pos
+            self._last_duration_sec = initial_dur
             if not is_retry:
                 self._retry_attempted = False
                 self._scrobbled_current_play = False
                 self._touched_current_play = False
 
+        # Reset pipeline to NULL immediately so previous track audio & position never bleed over
+        self._playbin.set_state(Gst.State.NULL)
         self._set_state(PlaybackState.BUFFERING)
+
+        if not is_retry:
+            self.emit("track-changed", track)
+            if initial_dur > 0.0:
+                self.emit("duration-changed", initial_dur)
+        self.emit("position-updated", target_pos, initial_dur)
+
         quality = self._get_audio_quality()
 
         def _on_resolved(resolved: ResolvedStream) -> None:
@@ -599,12 +669,23 @@ class AudioPlayer(GObject.Object):
             self._playbin.set_state(Gst.State.READY)
             self._playbin.set_property("uri", resolved.uri)
             self._playbin.set_state(Gst.State.PLAYING)
+            with self._lock:
+                self._stream_has_played = True
             self._set_state(PlaybackState.PLAYING)
 
             if pending_seek is not None and pending_seek > 0.0:
                 self.seek(pending_seek)
+            else:
+                with self._lock:
+                    self._last_position_sec = 0.0
+                self.emit("position-updated", 0.0, self.duration)
 
-            self._on_track_started(track, resolved, is_retry=is_retry)
+            self._on_track_started(
+                track,
+                resolved,
+                is_retry=is_retry,
+                emit_track_changed=False,
+            )
 
         def _on_error(exc: Exception) -> None:
             with self._lock:
@@ -617,6 +698,15 @@ class AudioPlayer(GObject.Object):
             )
             self._set_state(PlaybackState.STOPPED)
             self.emit("error-occurred", str(exc))
+
+        # Millisecond fast-path: local files and prefetched streams start synchronously
+        if not is_retry:
+            get_cached = getattr(self._resolver, "get_cached", None)
+            if callable(get_cached):
+                cached_stream = get_cached(track.video_id, quality=quality)
+                if isinstance(cached_stream, ResolvedStream):
+                    _on_resolved(cached_stream)
+                    return
 
         self._worker_pool.submit(
             self._resolver.resolve,
@@ -634,11 +724,13 @@ class AudioPlayer(GObject.Object):
         stream: ResolvedStream,
         *,
         is_retry: bool = False,
+        emit_track_changed: bool = True,
     ) -> None:
         if not is_retry:
-            self.emit("track-changed", track)
-            if track.duration_sec > 0:
-                self.emit("duration-changed", float(track.duration_sec))
+            if emit_track_changed:
+                self.emit("track-changed", track)
+                if track.duration_sec > 0:
+                    self.emit("duration-changed", float(track.duration_sec))
 
             self._maybe_touch_played(track)
 
@@ -730,6 +822,25 @@ class AudioPlayer(GObject.Object):
             cancel_key=_CANCEL_PREFETCH,
         )
 
+        # Warm the track after next as well so rapid skipping is instant
+        with self._lock:
+            tracks = self._queue.tracks
+            cur_idx = self._queue.current_index
+            second_id = (
+                tracks[cur_idx + 2].video_id
+                if 0 <= cur_idx and cur_idx + 2 < len(tracks)
+                else None
+            )
+        if second_id and second_id != target_id:
+            self._worker_pool.submit(
+                self._resolver.resolve,
+                second_id,
+                quality=quality,
+                force_refresh=False,
+                on_error=lambda _exc: None,
+                cancel_key=_CANCEL_PREFETCH,
+            )
+
     def _trigger_autoplay(self, seed_video_id: str, *, play_first_added: bool) -> None:
         if self._ytm_client is None:
             return
@@ -805,6 +916,15 @@ class AudioPlayer(GObject.Object):
             if key.lower() == "user-agent" and value:
                 user_agent = value
                 break
+        if hasattr(source, "find_property"):
+            try:
+                if source.find_property("keep-alive") is not None:
+                    source.set_property("keep-alive", True)
+                if source.find_property("timeout") is not None:
+                    source.set_property("timeout", 10)
+            except Exception:
+                pass
+
         if not user_agent:
             return
 
@@ -965,12 +1085,19 @@ class AudioPlayer(GObject.Object):
     def _handle_error(self, message: Any) -> None:
         err, debug = message.parse_error()
 
-        # Read playback position BEFORE resetting playbin3 to NULL.
-        ok, pos_ns = self._playbin.query_position(Gst.Format.TIME)
-        if ok and pos_ns >= 0:
-            saved_pos = float(pos_ns) / float(Gst.SECOND)
+        # Read playback position BEFORE resetting playbin3 to NULL,
+        # but ONLY if the active stream actually started playing (prevents leaking prior track pos).
+        with self._lock:
+            has_played = self._stream_has_played
+            fallback_pos = self._pending_seek_sec or 0.0
+        if has_played:
+            ok, pos_ns = self._playbin.query_position(Gst.Format.TIME)
+            if ok and pos_ns >= 0:
+                saved_pos = float(pos_ns) / float(Gst.SECOND)
+            else:
+                saved_pos = self._last_position_sec
         else:
-            saved_pos = self._last_position_sec
+            saved_pos = fallback_pos
 
         self._stop_position_timer()
         self._playbin.set_state(Gst.State.NULL)

@@ -20,7 +20,14 @@ from cadence.core.workers import WorkerPool
 from cadence.core.ytm_client import AuthExpiredError, NetworkOfflineError, YTMClient
 from cadence.ui.artwork import ArtworkCache
 from cadence.ui.errors import friendly_error_message
-from cadence.ui.views.detail import make_media_card, make_track_row
+from cadence.ui.views.detail import (
+    AlbumOpenCallback,
+    ArtistOpenCallback,
+    append_media_card,
+    make_card_grid,
+    make_media_card,
+    make_track_row,
+)
 
 logger = logging.getLogger("cadence.ui.search")
 
@@ -49,6 +56,8 @@ class SearchView(Gtk.Box):
         on_open_album: Callable[[Album], None],
         on_open_artist: Callable[[Artist], None],
         on_open_playlist: Callable[[Playlist], None],
+        on_open_artist_ref: ArtistOpenCallback | None = None,
+        on_open_album_ref: AlbumOpenCallback | None = None,
         on_open_downloads: Callable[[], None],
         on_auth_expired: Callable[[], None],
         on_network_offline: Callable[[], None],
@@ -68,6 +77,8 @@ class SearchView(Gtk.Box):
         self._on_open_album = on_open_album
         self._on_open_artist = on_open_artist
         self._on_open_playlist = on_open_playlist
+        self._on_open_artist_ref = on_open_artist_ref
+        self._on_open_album_ref = on_open_album_ref
         self._on_open_downloads = on_open_downloads
         self._on_auth_expired = on_auth_expired
         self._on_network_offline = on_network_offline
@@ -79,6 +90,8 @@ class SearchView(Gtk.Box):
         self._last_executed_key: tuple[str, str | None] | None = None
         self._syncing_chips = False
         self._filter_buttons: list[tuple[str | None, Gtk.ToggleButton]] = []
+        self._is_compact = False
+        self._scale_factor = 1.0
 
         self._build_ui()
         self._show_initial_prompt()
@@ -157,6 +170,19 @@ class SearchView(Gtk.Box):
 
     def focus_entry(self) -> None:
         GLib.idle_add(self._search_entry.grab_focus)
+
+    def set_query(self, query: str, *, execute: bool = True) -> None:
+        """Populate the search entry from external triggers (header search pill or mood chips)."""
+        self._search_entry.set_text(query)
+        self._search_entry.set_position(-1)
+        if execute and query.strip():
+            self._execute_search(force=True)
+
+    def set_compact(self, compact: bool) -> None:
+        self._is_compact = compact
+
+    def set_scale(self, scale_factor: float) -> None:
+        self._scale_factor = max(0.85, min(1.4, float(scale_factor)))
 
     def _clear_results(self) -> None:
         for box in (self._results_box, self._status_box):
@@ -304,6 +330,8 @@ class SearchView(Gtk.Box):
                     settings=self._settings,
                     on_play=lambda t: self._player.play_track(t),
                     on_open_album=self._on_open_album,
+                    on_open_artist_ref=self._on_open_artist_ref,
+                    on_open_album_ref=self._on_open_album_ref,
                     on_auth_expired=self._on_auth_expired,
                     on_toast=self._on_toast,
                 )
@@ -322,21 +350,20 @@ class SearchView(Gtk.Box):
             lbl.add_css_class("title-3")
             self._results_box.append(lbl)
 
-            flow = Gtk.FlowBox()
-            flow.set_selection_mode(Gtk.SelectionMode.NONE)
-            flow.set_homogeneous(True)
-            flow.set_column_spacing(12)
-            flow.set_row_spacing(12)
-            flow.set_min_children_per_line(2)
-            flow.set_max_children_per_line(6)
+            flow = make_card_grid()
+            art_sz = int(round((132 if self._is_compact else 152) * self._scale_factor))
             for item in items:
-                flow.append(
+                append_media_card(
+                    flow,
                     make_media_card(
                         item,
                         artwork_cache=self._artwork_cache,
                         on_open=self._open_item,
                         on_play=self._play_item,
-                    )
+                        on_open_artist_ref=self._on_open_artist_ref,
+                        on_warm_track=self._player.warm_track,
+                        art_size=art_sz,
+                    ),
                 )
             self._results_box.append(flow)
 

@@ -49,6 +49,8 @@ class PlayerBar(Gtk.Box):
         on_open_lyrics: Callable[[], None] | None = None,
         on_open_queue: Callable[[], None] | None = None,
         on_expand_now_playing: Callable[[], None] | None = None,
+        on_open_artist_ref: Callable[[str, str | None], None] | None = None,
+        on_open_album_ref: Callable[[str, str | None, list[str] | None, str | None], None] | None = None,
         on_toast: Callable[[str], None] | None = None,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -64,6 +66,8 @@ class PlayerBar(Gtk.Box):
         self._on_open_lyrics = on_open_lyrics
         self._on_open_queue = on_open_queue
         self._on_expand_now_playing = on_expand_now_playing
+        self._on_open_artist_ref = on_open_artist_ref
+        self._on_open_album_ref = on_open_album_ref
         self._on_toast = on_toast
 
         self._user_scrub_until: float = 0.0
@@ -71,11 +75,12 @@ class PlayerBar(Gtk.Box):
         self._pending_seek_target: float = 0.0
         self._current_duration: float = 0.0
         self._current_thumb_url: str | None = None
+        self._current_track: Track | None = None
         self._syncing_volume_ui = False
         self._syncing_pane_btn = False
         self._syncing_controls = False
         self._last_nonzero_vol: float = max(0.25, self._player.volume)
-        self._pane_open: bool = True
+        self._pane_open: bool = False
         self._active_pane_tab: str = "queue"
 
         self._build_ui()
@@ -83,20 +88,16 @@ class PlayerBar(Gtk.Box):
         self._sync_initial_state()
 
     def _build_ui(self) -> None:
-        # Left: Clickable Artwork + Track Info + Quick Like button
-        left_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        # Left: Clickable Artwork + Track Title + Clickable Artist & Album links + Quick Like
+        left_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         left_box.set_valign(Gtk.Align.CENTER)
 
-        info_btn = Gtk.Button()
-        info_btn.add_css_class("flat")
-        info_btn.add_css_class("cadence-player-info-btn")
-        info_btn.set_tooltip_text("Open Now Playing (Ctrl+N)")
-        info_btn.set_valign(Gtk.Align.CENTER)
-        info_btn.set_size_request(120, -1)
-        info_btn.connect("clicked", self._on_expand_clicked)
-
-        info_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        info_box.set_valign(Gtk.Align.CENTER)
+        art_btn = Gtk.Button()
+        art_btn.add_css_class("flat")
+        art_btn.add_css_class("cadence-player-info-btn")
+        art_btn.set_tooltip_text("Open Now Playing (Ctrl+N)")
+        art_btn.set_valign(Gtk.Align.CENTER)
+        art_btn.connect("clicked", self._on_expand_clicked)
 
         art_frame = Gtk.Box()
         art_frame.set_size_request(_THUMB_SIZE, _THUMB_SIZE)
@@ -121,30 +122,67 @@ class PlayerBar(Gtk.Box):
         self._art_stack.add_named(self._art_picture, "image")
         self._art_stack.set_visible_child_name("placeholder")
         art_frame.append(self._art_stack)
-        info_box.append(art_frame)
+        art_btn.set_child(art_frame)
+        left_box.append(art_btn)
 
         labels_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
         labels_box.set_valign(Gtk.Align.CENTER)
-        labels_box.set_hexpand(True)
+
+        self._title_btn = Gtk.Button()
+        self._title_btn.add_css_class("flat")
+        self._title_btn.add_css_class("cadence-title-link")
+        self._title_btn.set_halign(Gtk.Align.START)
+        self._title_btn.set_tooltip_text("Open Now Playing (Ctrl+N)")
+        self._title_btn.connect("clicked", self._on_expand_clicked)
 
         self._title_label = Gtk.Label(label="Nothing Playing")
         self._title_label.set_xalign(0.0)
         self._title_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self._title_label.set_max_width_chars(22)
+        self._title_label.set_max_width_chars(24)
         self._title_label.add_css_class("heading")
-        labels_box.append(self._title_label)
+        self._title_btn.set_child(self._title_label)
+        labels_box.append(self._title_btn)
+
+        sub_links = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+        sub_links.set_halign(Gtk.Align.START)
+
+        self._artist_btn = Gtk.Button()
+        self._artist_btn.add_css_class("flat")
+        self._artist_btn.add_css_class("cadence-inline-link")
+        self._artist_btn.set_tooltip_text("View Artist")
+        self._artist_btn.connect("clicked", self._on_artist_clicked)
 
         self._artist_label = Gtk.Label(label="Select a song to listen")
         self._artist_label.set_xalign(0.0)
         self._artist_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self._artist_label.set_max_width_chars(22)
-        self._artist_label.add_css_class("dimmed")
+        self._artist_label.set_max_width_chars(18)
         self._artist_label.add_css_class("caption")
-        labels_box.append(self._artist_label)
+        self._artist_btn.set_child(self._artist_label)
+        sub_links.append(self._artist_btn)
 
-        info_box.append(labels_box)
-        info_btn.set_child(info_box)
-        left_box.append(info_btn)
+        self._sub_sep = Gtk.Label(label="•")
+        self._sub_sep.add_css_class("dimmed")
+        self._sub_sep.add_css_class("caption")
+        self._sub_sep.set_visible(False)
+        sub_links.append(self._sub_sep)
+
+        self._album_btn = Gtk.Button()
+        self._album_btn.add_css_class("flat")
+        self._album_btn.add_css_class("cadence-inline-link")
+        self._album_btn.set_tooltip_text("View Album")
+        self._album_btn.set_visible(False)
+        self._album_btn.connect("clicked", self._on_album_clicked)
+
+        self._album_label = Gtk.Label(label="")
+        self._album_label.set_xalign(0.0)
+        self._album_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self._album_label.set_max_width_chars(16)
+        self._album_label.add_css_class("caption")
+        self._album_btn.set_child(self._album_label)
+        sub_links.append(self._album_btn)
+
+        labels_box.append(sub_links)
+        left_box.append(labels_box)
 
         self._like_btn = Gtk.ToggleButton()
         self._like_btn.set_icon_name("non-starred-symbolic")
@@ -316,7 +354,7 @@ class PlayerBar(Gtk.Box):
         self._pane_btn.add_css_class("flat")
         self._pane_btn.add_css_class("circular")
         self._pane_btn.set_tooltip_text("Up Next Queue")
-        self._pane_btn.set_active(True)
+        self._pane_btn.set_active(False)
         self._pane_btn.connect("toggled", self._on_pane_btn_toggled)
         right_box.append(self._pane_btn)
 
@@ -331,9 +369,41 @@ class PlayerBar(Gtk.Box):
 
     def set_compact(self, compact: bool) -> None:
         """Hide secondary transport toggles on narrow windows to keep the bar uncluttered."""
-        self._shuffle_btn.set_visible(not compact)
-        self._repeat_btn.set_visible(not compact)
-        self._inline_vol_scale.set_visible(not compact)
+        self.set_width_tier("compact" if compact else "wide")
+
+    def set_width_tier(self, tier: str) -> None:
+        """Adapt visible controls across 'wide', 'medium', and 'compact' window widths."""
+        is_compact = tier == "compact"
+        is_medium = tier == "medium"
+        self._shuffle_btn.set_visible(not is_compact)
+        self._repeat_btn.set_visible(not is_compact)
+        self._inline_vol_scale.set_visible(not is_compact and not is_medium)
+        self._lyrics_btn.set_visible(not is_compact)
+        self._title_label.set_max_width_chars(14 if is_compact else 20 if is_medium else 26)
+        self._artist_label.set_max_width_chars(12 if is_compact else 16 if is_medium else 20)
+        has_album = bool(self._current_track and self._current_track.album)
+        show_album = has_album and not is_compact
+        self._sub_sep.set_visible(show_album)
+        self._album_btn.set_visible(show_album)
+
+    def _on_artist_clicked(self, btn: Gtk.Button) -> None:
+        track = self._current_track
+        if track is None or self._on_open_artist_ref is None:
+            return
+        pairs = track.artist_pairs
+        if not pairs:
+            return
+        from cadence.ui.views.detail import present_artist_chooser
+
+        present_artist_chooser(btn, pairs, self._on_open_artist_ref)
+
+    def _on_album_clicked(self, _btn: Gtk.Button) -> None:
+        track = self._current_track
+        if track is None or not track.album or self._on_open_album_ref is None:
+            return
+        self._on_open_album_ref(
+            track.album, track.album_id, list(track.artists), track.thumbnail_url
+        )
 
     def _on_expand_clicked(self, _btn: Gtk.Button) -> None:
         if self._on_expand_now_playing is not None:
@@ -341,6 +411,7 @@ class PlayerBar(Gtk.Box):
 
     def _connect_signals(self) -> None:
         self._player.connect("track-changed", self._on_track_changed)
+        self._player.connect("track-liked-changed", self._on_track_liked_changed)
         self._player.connect("state-changed", self._on_state_changed)
         self._player.connect("position-updated", self._on_position_updated)
         self._player.connect("duration-changed", self._on_duration_changed)
@@ -348,12 +419,21 @@ class PlayerBar(Gtk.Box):
         if self._settings is not None:
             self._settings.connect("changed::volume", self._on_settings_volume_changed)
 
+    def _on_track_liked_changed(self, _player: Any, video_id: str, liked: bool) -> None:
+        if self._current_track is not None and self._current_track.video_id == video_id:
+            self._syncing_controls = True
+            try:
+                self._like_btn.set_active(liked)
+                self._apply_like_button_style(liked)
+            finally:
+                self._syncing_controls = False
+
     def _sync_initial_state(self) -> None:
         self._update_track_display(self._player.current_track)
         self._update_play_icon(self._player.state)
         self._update_volume_ui(self._player.volume)
         self._sync_queue_controls()
-        self.sync_pane_state(True, "queue")
+        self.sync_pane_state(False, "queue")
 
     def _sync_queue_controls(self) -> None:
         q = self._player.queue
@@ -411,6 +491,7 @@ class PlayerBar(Gtk.Box):
         rating = "LIKE" if liked else "INDIFFERENT"
         track.is_liked = liked
         self._apply_like_button_style(liked)
+        self._player.notify_track_liked(track.video_id, liked)
 
         self._worker_pool.submit(
             self._ytm_client.rate_song,
@@ -496,9 +577,13 @@ class PlayerBar(Gtk.Box):
         self._update_track_display(track)
 
     def _update_track_display(self, track: Track | None) -> None:
+        self._current_track = track
         if track is None:
             self._title_label.set_text("Nothing Playing")
             self._artist_label.set_text("Select a song to listen")
+            self._artist_btn.set_sensitive(False)
+            self._sub_sep.set_visible(False)
+            self._album_btn.set_visible(False)
             self._current_thumb_url = None
             self._art_stack.set_visible_child_name("placeholder")
             self._current_duration = 0.0
@@ -524,6 +609,14 @@ class PlayerBar(Gtk.Box):
 
         self._title_label.set_text(track.title or "Unknown Title")
         self._artist_label.set_text(track.artist_display)
+        self._artist_btn.set_sensitive(bool(track.artist_pairs and self._on_open_artist_ref))
+        if track.album and self._shuffle_btn.get_visible():
+            self._album_label.set_text(track.album)
+            self._sub_sep.set_visible(True)
+            self._album_btn.set_visible(True)
+        else:
+            self._sub_sep.set_visible(False)
+            self._album_btn.set_visible(False)
         if track.duration_sec > 0:
             self._current_duration = float(track.duration_sec)
             self._seek_adj.set_upper(max(1.0, self._current_duration))
@@ -549,9 +642,9 @@ class PlayerBar(Gtk.Box):
         self._artwork_cache.fetch(thumb, _on_ready)
 
     def _apply_artwork_path(self, path: Path) -> None:
-        texture = ArtworkCache.load_scaled_texture(path, _THUMB_SIZE)
-        if texture is not None:
-            self._art_picture.set_paintable(texture)
+        paintable = ArtworkCache.load_crisp_paintable(path, _THUMB_SIZE, scale_factor=2)
+        if paintable is not None:
+            self._art_picture.set_paintable(paintable)
             self._art_stack.set_visible_child_name("image")
 
     def _on_state_changed(self, _player: Any, state_str: str) -> None:

@@ -32,6 +32,7 @@ class Track:
     video_id: str
     title: str
     artists: list[str] = field(default_factory=list)
+    artist_ids: list[str | None] = field(default_factory=list)
     album: str | None = None
     album_id: str | None = None
     duration_sec: int = 0
@@ -47,12 +48,24 @@ class Track:
         cleaned = [a for a in self.artists if a]
         return ", ".join(cleaned) if cleaned else "Unknown Artist"
 
+    @property
+    def artist_pairs(self) -> list[tuple[str, str | None]]:
+        """Return (name, channel_id_or_None) tuples for each credited artist."""
+        pairs: list[tuple[str, str | None]] = []
+        for idx, name in enumerate(self.artists):
+            if not name:
+                continue
+            cid = self.artist_ids[idx] if idx < len(self.artist_ids) else None
+            pairs.append((name, cid or None))
+        return pairs
+
     def to_dict(self) -> dict[str, Any]:
         """Serialize track to a JSON-compatible dictionary."""
         return {
             "video_id": self.video_id,
             "title": self.title,
             "artists": list(self.artists),
+            "artist_ids": list(self.artist_ids),
             "album": self.album,
             "album_id": self.album_id,
             "duration_sec": int(self.duration_sec),
@@ -67,10 +80,12 @@ class Track:
     def from_dict(cls, data: dict[str, Any]) -> Track:
         """Deserialize track from a dictionary."""
         raw_local_path = data.get("local_path")
+        raw_artist_ids = data.get("artist_ids") or []
         return cls(
             video_id=str(data["video_id"]),
             title=str(data.get("title", "")),
             artists=[str(a) for a in (data.get("artists") or [])],
+            artist_ids=[str(cid) if cid else None for cid in raw_artist_ids],
             album=data.get("album"),
             album_id=data.get("album_id"),
             duration_sec=int(data.get("duration_sec") or 0),
@@ -89,10 +104,14 @@ class Album:
     browse_id: str
     title: str
     artists: list[str] = field(default_factory=list)
+    artist_ids: list[str | None] = field(default_factory=list)
     year: str | None = None
     thumbnail_url: str | None = None
     tracks: list[Track] = field(default_factory=list)
     is_saved: bool = False
+    audio_playlist_id: str | None = None
+    description: str | None = None
+    duration_text: str | None = None
 
 
 @dataclass(slots=True)
@@ -103,9 +122,13 @@ class Artist:
     name: str
     thumbnail_url: str | None = None
     subscribers: str | None = None
+    monthly_audience: str | None = None
     description: str | None = None
     top_songs: list[Track] = field(default_factory=list)
     albums: list[Album] = field(default_factory=list)
+    studio_albums: list[Album] = field(default_factory=list)
+    singles: list[Album] = field(default_factory=list)
+    related_artists: list[Artist] = field(default_factory=list)
     is_subscribed: bool = False
 
 

@@ -83,11 +83,13 @@ class QueueLyricsPane(Gtk.Box):
         artwork_cache: ArtworkCache,
         worker_pool: WorkerPool,
         settings: Gio.Settings | None = None,
+        on_open_artist_ref: Callable[[str, str | None], None] | None = None,
+        on_open_album_ref: Callable[[str, str | None, list[str] | None, str | None], None] | None = None,
         on_toast: Callable[[str], None] | None = None,
         embedded: bool = False,
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        self.set_size_request(220, -1)
+        self.set_size_request(240, -1)
         self.set_vexpand(True)
         self._embedded = embedded
         if embedded:
@@ -98,6 +100,8 @@ class QueueLyricsPane(Gtk.Box):
         self._artwork_cache = artwork_cache
         self._worker_pool = worker_pool
         self._settings = settings
+        self._on_open_artist_ref = on_open_artist_ref
+        self._on_open_album_ref = on_open_album_ref
         self._on_toast = on_toast
 
         self._current_lyrics: Lyrics | None = None
@@ -541,8 +545,8 @@ class QueueLyricsPane(Gtk.Box):
                     row.add_css_class("queue-row-near")
 
             hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-            hbox.set_margin_top(6)
-            hbox.set_margin_bottom(6)
+            hbox.set_margin_top(5)
+            hbox.set_margin_bottom(5)
             hbox.set_margin_start(8)
             hbox.set_margin_end(6)
 
@@ -551,17 +555,44 @@ class QueueLyricsPane(Gtk.Box):
             if is_current:
                 icon = Gtk.Image.new_from_icon_name("media-playback-start-symbolic")
                 icon.add_css_class("accent")
+                icon.set_size_request(18, -1)
                 idx_widget = icon
             else:
                 num_lbl = Gtk.Label(label=str(idx + 1))
                 num_lbl.add_css_class("dimmed")
                 num_lbl.add_css_class("numeric")
-                num_lbl.set_size_request(20, -1)
+                num_lbl.set_size_request(18, -1)
                 idx_widget = num_lbl
             hbox.append(idx_widget)
 
+            # Crisp 36px thumbnail
+            art_frame = Gtk.Box()
+            art_frame.set_size_request(36, 36)
+            art_frame.set_valign(Gtk.Align.CENTER)
+            art_frame.add_css_class("cover-art-sm")
+            art_frame.set_overflow(Gtk.Overflow.HIDDEN)
+            art_pic = Gtk.Picture()
+            art_pic.set_size_request(36, 36)
+            art_pic.set_content_fit(Gtk.ContentFit.COVER)
+            art_pic.set_can_shrink(True)
+            art_frame.append(art_pic)
+            if track.thumbnail_url:
+                cached_p = self._artwork_cache.get_cached_path(track.thumbnail_url)
+                if cached_p is not None:
+                    paintable = ArtworkCache.load_crisp_paintable(cached_p, 36, scale_factor=2)
+                    if paintable is not None:
+                        art_pic.set_paintable(paintable)
+                else:
+                    def _set_q_art(path: Path, p: Gtk.Picture = art_pic) -> None:
+                        paintable = ArtworkCache.load_crisp_paintable(path, 36, scale_factor=2)
+                        if paintable is not None:
+                            p.set_paintable(paintable)
+                    self._artwork_cache.fetch(track.thumbnail_url, _set_q_art)
+            hbox.append(art_frame)
+
             text_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
             text_box.set_hexpand(True)
+            text_box.set_valign(Gtk.Align.CENTER)
             t_lbl = Gtk.Label(label=track.title)
             t_lbl.set_xalign(0.0)
             t_lbl.set_ellipsize(Pango.EllipsizeMode.END)
@@ -578,25 +609,54 @@ class QueueLyricsPane(Gtk.Box):
             text_box.append(a_lbl)
             hbox.append(text_box)
 
-            up_btn = Gtk.Button.new_from_icon_name("go-up-symbolic")
-            up_btn.add_css_class("flat")
-            up_btn.set_sensitive(idx > 0)
-            up_btn.set_tooltip_text("Move Up")
-            up_btn.connect("clicked", self._on_move_item, idx, idx - 1)
-            hbox.append(up_btn)
+            # Single minimal overflow menu instead of 3 cluttered buttons per row
+            menu_btn = Gtk.MenuButton()
+            menu_btn.set_icon_name("view-more-symbolic")
+            menu_btn.add_css_class("flat")
+            menu_btn.add_css_class("circular")
+            menu_btn.set_valign(Gtk.Align.CENTER)
+            menu_btn.set_tooltip_text("Queue Item Actions")
 
-            down_btn = Gtk.Button.new_from_icon_name("go-down-symbolic")
-            down_btn.add_css_class("flat")
-            down_btn.set_sensitive(idx + 1 < len(tracks))
-            down_btn.set_tooltip_text("Move Down")
-            down_btn.connect("clicked", self._on_move_item, idx, idx + 1)
-            hbox.append(down_btn)
+            pop = Gtk.Popover()
+            pbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            pbox.set_margin_top(6)
+            pbox.set_margin_bottom(6)
+            pbox.set_margin_start(6)
+            pbox.set_margin_end(6)
 
-            rm_btn = Gtk.Button.new_from_icon_name("list-remove-symbolic")
-            rm_btn.add_css_class("flat")
-            rm_btn.set_tooltip_text("Remove from Queue")
-            rm_btn.connect("clicked", self._on_remove_item, idx)
-            hbox.append(rm_btn)
+            def _q_action(label: str, cb: Callable[[], None], sensitive: bool = True) -> None:
+                b = Gtk.Button(label=label)
+                b.add_css_class("flat")
+                b.set_sensitive(sensitive)
+                lbl = b.get_child()
+                if isinstance(lbl, Gtk.Label):
+                    lbl.set_xalign(0.0)
+                b.connect("clicked", lambda _btn: (pop.popdown(), cb()))
+                pbox.append(b)
+
+            _q_action("Move Up", lambda i=idx: self._on_move_item(None, i, i - 1), idx > 0)
+            _q_action(
+                "Move Down",
+                lambda i=idx: self._on_move_item(None, i, i + 1),
+                idx + 1 < len(tracks),
+            )
+            if track.artist_pairs and self._on_open_artist_ref is not None:
+                first_name, first_cid = track.artist_pairs[0]
+                _q_action(
+                    f"Go to Artist ({first_name})",
+                    lambda n=first_name, c=first_cid: self._on_open_artist_ref(n, c),  # type: ignore[misc]
+                )
+            if track.album and self._on_open_album_ref is not None:
+                _q_action(
+                    "Go to Album",
+                    lambda t=track: self._on_open_album_ref(  # type: ignore[misc]
+                        t.album or "Album", t.album_id, list(t.artists), t.thumbnail_url
+                    ),
+                )
+            _q_action("Remove from Queue", lambda i=idx: self._on_remove_item(None, i))
+            pop.set_child(pbox)
+            menu_btn.set_popover(pop)
+            hbox.append(menu_btn)
 
             # Drag-and-drop reordering
             drag_source = Gtk.DragSource()
@@ -626,11 +686,11 @@ class QueueLyricsPane(Gtk.Box):
             return True
         return False
 
-    def _on_move_item(self, _btn: Gtk.Button, from_idx: int, to_idx: int) -> None:
+    def _on_move_item(self, _btn: Gtk.Button | None, from_idx: int, to_idx: int) -> None:
         self._player.queue.move(from_idx, to_idx)
         self._player.emit("queue-changed")
 
-    def _on_remove_item(self, _btn: Gtk.Button, idx: int) -> None:
+    def _on_remove_item(self, _btn: Gtk.Button | None, idx: int) -> None:
         was_current = idx == self._player.queue.current_index
         self._player.queue.remove_at(idx)
         self._player.emit("queue-changed")
@@ -649,27 +709,7 @@ class QueueLyricsPane(Gtk.Box):
         self._jump_to_index(int(idx))
 
     def _jump_to_index(self, idx: int) -> None:
-        q = self._player.queue
-        tracks = q.tracks
-        if not (0 <= idx < len(tracks)):
-            return
-        if idx > 0:
-            q.jump_to(idx - 1)
-            self._player.next()
-            self._player.emit("queue-changed")
-            return
-        if not q.shuffle:
-            self._player.play_queue(tracks, start_index=0)
-            return
-        was_shuffle = q.shuffle
-        orig_order = list(q._original_order)  # noqa: SLF001
-        q._shuffle = False  # noqa: SLF001
-        try:
-            self._player.play_queue(tracks, start_index=0)
-        finally:
-            q._shuffle = was_shuffle  # noqa: SLF001
-            q._original_order = orig_order  # noqa: SLF001
-        self._player.emit("queue-changed")
+        self._player.play_index(idx)
 
     # ------------------------------------------------------------------
     # Lyrics & Ambient Backdrop

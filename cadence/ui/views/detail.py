@@ -1,4 +1,4 @@
-"""Unified Album / Playlist / Artist detail view and shared card/track-row builders."""
+"""Unified YouTube Music-inspired Album / Playlist / Artist detail view and shared builders."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ gi.require_version("Adw", "1")
 gi.require_version("Gio", "2.0")
 gi.require_version("Gtk", "4.0")
 gi.require_version("Pango", "1.0")
-from gi.repository import Adw, Gio, Gtk, Pango
+from gi.repository import Adw, Gio, GLib, Gtk, Pango
 
 from cadence.audio.player import AudioPlayer
 from cadence.core.models import Album, Artist, AudioQuality, Playlist, Track
@@ -28,6 +28,55 @@ from cadence.ui.player_bar import format_duration
 
 logger = logging.getLogger("cadence.ui.detail")
 
+ArtistOpenCallback = Callable[[str, str | None], None]
+AlbumOpenCallback = Callable[[str, str | None, list[str] | None, str | None], None]
+
+
+def present_artist_chooser(
+    anchor: Gtk.Widget,
+    pairs: list[tuple[str, str | None]],
+    on_open_artist_ref: ArtistOpenCallback,
+) -> None:
+    """Open artist directly when single, or show a clean picker popover for multi-artist tracks."""
+    cleaned = [(name, cid) for name, cid in pairs if name]
+    if not cleaned:
+        return
+    if len(cleaned) == 1:
+        on_open_artist_ref(cleaned[0][0], cleaned[0][1])
+        return
+
+    popover = Gtk.Popover()
+    popover.set_parent(anchor)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+    box.set_margin_top(6)
+    box.set_margin_bottom(6)
+    box.set_margin_start(6)
+    box.set_margin_end(6)
+
+    hdr = Gtk.Label(label="Go to Artist")
+    hdr.set_xalign(0.0)
+    hdr.add_css_class("caption-heading")
+    hdr.add_css_class("dimmed")
+    hdr.set_margin_start(8)
+    hdr.set_margin_bottom(4)
+    box.append(hdr)
+
+    for name, cid in cleaned:
+        btn = Gtk.Button(label=name)
+        btn.add_css_class("flat")
+        child = btn.get_child()
+        if isinstance(child, Gtk.Label):
+            child.set_xalign(0.0)
+        btn.connect(
+            "clicked",
+            lambda _b, n=name, c=cid: (popover.popdown(), on_open_artist_ref(n, c)),
+        )
+        box.append(btn)
+
+    popover.set_child(box)
+    popover.connect("closed", lambda p: p.unparent())
+    popover.popup()
+
 
 def load_picture_async(
     picture: Gtk.Picture,
@@ -35,17 +84,24 @@ def load_picture_async(
     url: str | None,
     artwork_cache: ArtworkCache,
     size: int = 160,
+    *,
+    banner: bool = False,
 ) -> None:
-    """Populate a Gtk.Picture from ArtworkCache bounded strictly to `size` px."""
+    """Populate a Gtk.Picture from ArtworkCache with crisp 2x HiDPI scaling."""
     picture._expected_art_url = url  # type: ignore[attr-defined]
     if not url:
         if stack is not None:
             stack.set_visible_child_name("placeholder")
         return
 
+    def _load_tex(path: Path) -> Any:
+        if banner:
+            return ArtworkCache.load_banner_texture(path)
+        return ArtworkCache.load_crisp_paintable(path, size, scale_factor=2)
+
     cached = artwork_cache.get_cached_path(url)
     if cached is not None:
-        tex = ArtworkCache.load_scaled_texture(cached, size)
+        tex = _load_tex(cached)
         if tex is not None:
             picture.set_paintable(tex)
             if stack is not None:
@@ -58,7 +114,7 @@ def load_picture_async(
     def _on_ready(path: Path) -> None:
         if getattr(picture, "_expected_art_url", None) != url:
             return
-        tex = ArtworkCache.load_scaled_texture(path, size)
+        tex = _load_tex(path)
         if tex is not None:
             picture.set_paintable(tex)
             if stack is not None:
@@ -73,15 +129,16 @@ def make_art_box(
     url: str | None,
     artwork_cache: ArtworkCache,
     icon_name: str = "audio-x-generic-symbolic",
+    circular: bool = False,
 ) -> Gtk.Box:
-    """Create a strictly fixed-size rounded artwork container with placeholder fallback."""
+    """Create a strictly fixed-size rounded (or circular) crisp artwork container."""
     frame = Gtk.Box()
     frame.set_size_request(size, size)
     frame.set_halign(Gtk.Align.CENTER)
     frame.set_valign(Gtk.Align.CENTER)
     frame.set_hexpand(False)
     frame.set_vexpand(False)
-    frame.add_css_class("cover-art")
+    frame.add_css_class("cover-art-circle" if circular else "cover-art")
     frame.set_overflow(Gtk.Overflow.HIDDEN)
 
     stack = Gtk.Stack()
@@ -103,18 +160,52 @@ def make_art_box(
     return frame
 
 
+def make_card_grid() -> Gtk.FlowBox:
+    """Create a responsive FlowBox whose children never stretch card hover backgrounds."""
+    flow = Gtk.FlowBox()
+    flow.add_css_class("cadence-card-grid")
+    flow.set_selection_mode(Gtk.SelectionMode.NONE)
+    flow.set_activate_on_single_click(False)
+    flow.set_homogeneous(True)
+    flow.set_column_spacing(10)
+    flow.set_row_spacing(14)
+    flow.set_min_children_per_line(2)
+    flow.set_max_children_per_line(8)
+    flow.set_valign(Gtk.Align.START)
+    return flow
+
+
+def append_media_card(flow: Gtk.FlowBox, card: Gtk.Widget) -> None:
+    """Append a media card into a FlowBox without stretching its hover box."""
+    child = Gtk.FlowBoxChild()
+    child.set_focusable(False)
+    child.set_halign(Gtk.Align.START)
+    child.set_valign(Gtk.Align.START)
+    child.set_hexpand(False)
+    child.set_child(card)
+    flow.append(child)
+
+
 def make_media_card(
     item: Track | Album | Playlist | Artist,
     *,
     artwork_cache: ArtworkCache,
     on_open: Callable[[Track | Album | Playlist | Artist], None],
     on_play: Callable[[Track | Album | Playlist | Artist], None] | None = None,
-) -> Gtk.Box:
-    """Create a BitChord-style rounded cover card for a Track, Album, Playlist, or Artist."""
-    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    on_open_artist_ref: ArtistOpenCallback | None = None,
+    on_warm_track: Callable[[Track], None] | None = None,
+    art_size: int = 152,
+) -> Gtk.Widget:
+    """Create a minimal rounded cover card with hover-only play pill and snug hover bounds."""
+    is_artist = isinstance(item, Artist)
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=7)
     card.add_css_class("album-card")
-    card.set_size_request(164, -1)
+    card.set_halign(Gtk.Align.START)
+    card.set_valign(Gtk.Align.START)
+    card.set_hexpand(False)
+    card.set_size_request(art_size + 16, -1)
 
+    artist_pairs: list[tuple[str, str | None]] = []
     if isinstance(item, Artist):
         thumb_url = item.thumbnail_url
         title_text = item.name
@@ -128,6 +219,10 @@ def make_media_card(
             parts.append(item.year)
         subtitle_text = " • ".join(p for p in parts if p) or "Album"
         icon_name = "media-optical-symbolic"
+        for idx, name in enumerate(item.artists):
+            if name:
+                cid = item.artist_ids[idx] if idx < len(item.artist_ids) else None
+                artist_pairs.append((name, cid))
     elif isinstance(item, Playlist):
         thumb_url = item.thumbnail_url
         title_text = item.title
@@ -140,49 +235,113 @@ def make_media_card(
         title_text = item.title
         subtitle_text = item.artist_display
         icon_name = "audio-x-generic-symbolic"
+        artist_pairs = item.artist_pairs
 
     overlay = Gtk.Overlay()
+    overlay.set_halign(Gtk.Align.CENTER)
+    overlay.set_valign(Gtk.Align.CENTER)
+    overlay.set_hexpand(False)
+    overlay.set_vexpand(False)
     art_box = make_art_box(
-        size=144,
+        size=art_size,
         url=thumb_url,
         artwork_cache=artwork_cache,
         icon_name=icon_name,
+        circular=is_artist,
     )
     overlay.set_child(art_box)
 
-    if on_play is not None and not isinstance(item, Artist):
+    if on_play is not None and not is_artist:
         play_btn = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
         play_btn.add_css_class("hover-play-btn")
         play_btn.set_halign(Gtk.Align.END)
         play_btn.set_valign(Gtk.Align.END)
-        play_btn.set_margin_end(8)
-        play_btn.set_margin_bottom(8)
+        play_btn.set_margin_end(10)
+        play_btn.set_margin_bottom(10)
         play_btn.set_tooltip_text("Play")
         play_btn.connect("clicked", lambda _b, obj=item: on_play(obj))
         overlay.add_overlay(play_btn)
 
-    # Clicking the card/cover opens (or plays for Track)
+    # Hover reveals play pill cleanly and pre-warms tracks for instant playback
+    motion = Gtk.EventControllerMotion()
+    warm_timer: list[int | None] = [None]
+
+    def _on_enter(_ctrl: Gtk.EventControllerMotion, _x: float, _y: float) -> None:
+        card.add_css_class("card-hovered")
+        if isinstance(item, Track) and on_warm_track is not None:
+            def _fire_warm() -> bool:
+                warm_timer[0] = None
+                on_warm_track(item)
+                return False
+            if warm_timer[0] is not None:
+                GLib.source_remove(warm_timer[0])
+            warm_timer[0] = GLib.timeout_add(140, _fire_warm)
+
+    def _on_leave(_ctrl: Gtk.EventControllerMotion) -> None:
+        card.remove_css_class("card-hovered")
+        if warm_timer[0] is not None:
+            GLib.source_remove(warm_timer[0])
+            warm_timer[0] = None
+
+    motion.connect("enter", _on_enter)
+    motion.connect("leave", _on_leave)
+    card.add_controller(motion)
+
+    # Clicking cover art opens (or plays for Track)
     click = Gtk.GestureClick()
     click.connect("released", lambda _g, _n, _x, _y, obj=item: on_open(obj))
-    card.add_controller(click)
+    overlay.add_controller(click)
     card.append(overlay)
 
+    title_btn = Gtk.Button()
+    title_btn.add_css_class("flat")
+    title_btn.add_css_class("cadence-title-link")
+    title_btn.set_halign(Gtk.Align.CENTER if is_artist else Gtk.Align.START)
+    title_btn.set_hexpand(False)
     title_lbl = Gtk.Label(label=title_text)
-    title_lbl.set_xalign(0.0)
+    title_lbl.set_xalign(0.5 if is_artist else 0.0)
     title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-    title_lbl.set_max_width_chars(18)
+    title_lbl.set_max_width_chars(16)
     title_lbl.add_css_class("heading")
-    card.append(title_lbl)
+    title_btn.set_child(title_lbl)
+    title_btn.connect("clicked", lambda _b, obj=item: on_open(obj))
+    card.append(title_btn)
 
-    sub_lbl = Gtk.Label(label=subtitle_text)
-    sub_lbl.set_xalign(0.0)
-    sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-    sub_lbl.set_max_width_chars(20)
-    sub_lbl.add_css_class("dimmed")
-    sub_lbl.add_css_class("caption")
-    card.append(sub_lbl)
+    if artist_pairs and on_open_artist_ref is not None and not is_artist:
+        sub_btn = Gtk.Button()
+        sub_btn.add_css_class("flat")
+        sub_btn.add_css_class("cadence-inline-link")
+        sub_btn.set_halign(Gtk.Align.START)
+        sub_btn.set_hexpand(False)
+        sub_btn.set_tooltip_text("View Artist")
+        sub_lbl = Gtk.Label(label=subtitle_text)
+        sub_lbl.set_xalign(0.0)
+        sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        sub_lbl.set_max_width_chars(18)
+        sub_lbl.add_css_class("caption")
+        sub_btn.set_child(sub_lbl)
+        sub_btn.connect(
+            "clicked",
+            lambda b, p=artist_pairs: present_artist_chooser(b, p, on_open_artist_ref),
+        )
+        card.append(sub_btn)
+    else:
+        sub_lbl = Gtk.Label(label=subtitle_text)
+        sub_lbl.set_xalign(0.5 if is_artist else 0.0)
+        sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        sub_lbl.set_max_width_chars(18)
+        sub_lbl.add_css_class("dimmed")
+        sub_lbl.add_css_class("caption")
+        card.append(sub_lbl)
 
-    return card
+    clamp = Adw.Clamp()
+    clamp.set_maximum_size(art_size + 16)
+    clamp.set_tightening_threshold(art_size + 16)
+    clamp.set_halign(Gtk.Align.START)
+    clamp.set_valign(Gtk.Align.START)
+    clamp.set_hexpand(False)
+    clamp.set_child(card)
+    return clamp
 
 
 def _quality_from_settings(settings: Gio.Settings | None) -> AudioQuality:
@@ -206,33 +365,71 @@ def make_track_row(
     worker_pool: WorkerPool,
     settings: Gio.Settings | None = None,
     owned_playlist_id: str | None = None,
+    show_artwork: bool = True,
     on_play: Callable[[Track], None],
     on_open_album: Callable[[Album], None] | None = None,
+    on_open_artist_ref: ArtistOpenCallback | None = None,
+    on_open_album_ref: AlbumOpenCallback | None = None,
     on_auth_expired: Callable[[], None] | None = None,
     on_toast: Callable[[str], None] | None = None,
     on_removed_from_playlist: Callable[[Track], None] | None = None,
     on_download_changed: Callable[[Track], None] | None = None,
 ) -> Gtk.ListBoxRow:
-    """Create a rich track row with artwork, local badge, like button, and context menu."""
+    """Create a minimal track row with clickable artist/album links, active state, and actions."""
     row = Gtk.ListBoxRow()
     row.set_activatable(True)
     row._track = track  # type: ignore[attr-defined]
 
+    current = player.current_track
+    is_active = current is not None and current.video_id == track.video_id
+    if is_active:
+        row.add_css_class("playing-active")
+
+    # Warm stream URL on brief hover for millisecond playback when clicked
+    motion = Gtk.EventControllerMotion()
+    hover_tid: list[int | None] = [None]
+
+    def _on_row_enter(_ctrl: Gtk.EventControllerMotion, _x: float, _y: float) -> None:
+        def _warm() -> bool:
+            hover_tid[0] = None
+            player.warm_track(track)
+            return False
+
+        if hover_tid[0] is not None:
+            GLib.source_remove(hover_tid[0])
+        hover_tid[0] = GLib.timeout_add(140, _warm)
+
+    def _on_row_leave(_ctrl: Gtk.EventControllerMotion) -> None:
+        if hover_tid[0] is not None:
+            GLib.source_remove(hover_tid[0])
+            hover_tid[0] = None
+
+    motion.connect("enter", _on_row_enter)
+    motion.connect("leave", _on_row_leave)
+    row.add_controller(motion)
+
     hbox = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-    hbox.set_margin_top(6)
-    hbox.set_margin_bottom(6)
+    hbox.set_margin_top(5)
+    hbox.set_margin_bottom(5)
     hbox.set_margin_start(10)
-    hbox.set_margin_end(10)
+    hbox.set_margin_end(8)
 
     if index is not None:
-        idx_lbl = Gtk.Label(label=str(index + 1))
-        idx_lbl.add_css_class("dimmed")
-        idx_lbl.add_css_class("numeric")
-        idx_lbl.set_size_request(26, -1)
-        hbox.append(idx_lbl)
+        if is_active:
+            idx_widget: Gtk.Widget = Gtk.Image.new_from_icon_name("media-playback-start-symbolic")
+            idx_widget.add_css_class("accent")
+            idx_widget.set_size_request(24, -1)
+        else:
+            idx_lbl = Gtk.Label(label=str(index + 1))
+            idx_lbl.add_css_class("dimmed")
+            idx_lbl.add_css_class("numeric")
+            idx_lbl.set_size_request(24, -1)
+            idx_widget = idx_lbl
+        hbox.append(idx_widget)
 
-    art = make_art_box(size=44, url=track.thumbnail_url, artwork_cache=artwork_cache)
-    hbox.append(art)
+    if show_artwork:
+        art = make_art_box(size=42, url=track.thumbnail_url, artwork_cache=artwork_cache)
+        hbox.append(art)
 
     meta_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
     meta_box.set_hexpand(True)
@@ -242,17 +439,82 @@ def make_track_row(
     title_lbl.set_xalign(0.0)
     title_lbl.set_ellipsize(Pango.EllipsizeMode.END)
     title_lbl.add_css_class("heading")
+    if is_active:
+        title_lbl.add_css_class("accent")
     meta_box.append(title_lbl)
 
-    sub_parts = [track.artist_display]
+    # Interactive Artist • Album links
+    sub_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=4)
+    sub_row.set_hexpand(True)
+
+    artist_pairs = track.artist_pairs
+    if artist_pairs and on_open_artist_ref is not None:
+        artist_btn = Gtk.Button()
+        artist_btn.add_css_class("flat")
+        artist_btn.add_css_class("cadence-inline-link")
+        artist_btn.set_tooltip_text("View Artist")
+        a_lbl = Gtk.Label(label=track.artist_display)
+        a_lbl.set_xalign(0.0)
+        a_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        a_lbl.add_css_class("caption")
+        artist_btn.set_child(a_lbl)
+        artist_btn.connect(
+            "clicked",
+            lambda b, p=artist_pairs: present_artist_chooser(b, p, on_open_artist_ref),
+        )
+        sub_row.append(artist_btn)
+    else:
+        a_lbl = Gtk.Label(label=track.artist_display)
+        a_lbl.set_xalign(0.0)
+        a_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+        a_lbl.add_css_class("dimmed")
+        a_lbl.add_css_class("caption")
+        sub_row.append(a_lbl)
+
     if track.album:
-        sub_parts.append(track.album)
-    sub_lbl = Gtk.Label(label=" • ".join(sub_parts))
-    sub_lbl.set_xalign(0.0)
-    sub_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-    sub_lbl.add_css_class("dimmed")
-    sub_lbl.add_css_class("caption")
-    meta_box.append(sub_lbl)
+        sep = Gtk.Label(label="•")
+        sep.add_css_class("dimmed")
+        sep.add_css_class("caption")
+        sub_row.append(sep)
+
+        if on_open_album_ref is not None or (track.album_id and on_open_album is not None):
+            alb_btn = Gtk.Button()
+            alb_btn.add_css_class("flat")
+            alb_btn.add_css_class("cadence-inline-link")
+            alb_btn.set_tooltip_text("View Album")
+            alb_lbl = Gtk.Label(label=track.album)
+            alb_lbl.set_xalign(0.0)
+            alb_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            alb_lbl.add_css_class("caption")
+            alb_btn.set_child(alb_lbl)
+
+            def _open_alb(_b: Gtk.Button) -> None:
+                if track.album_id and on_open_album is not None:
+                    on_open_album(
+                        Album(
+                            browse_id=track.album_id,
+                            title=track.album or "Album",
+                            artists=list(track.artists),
+                            artist_ids=list(track.artist_ids),
+                            thumbnail_url=track.thumbnail_url,
+                        )
+                    )
+                elif on_open_album_ref is not None and track.album:
+                    on_open_album_ref(
+                        track.album, track.album_id, list(track.artists), track.thumbnail_url
+                    )
+
+            alb_btn.connect("clicked", _open_alb)
+            sub_row.append(alb_btn)
+        else:
+            alb_lbl = Gtk.Label(label=track.album)
+            alb_lbl.set_xalign(0.0)
+            alb_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            alb_lbl.add_css_class("dimmed")
+            alb_lbl.add_css_class("caption")
+            sub_row.append(alb_lbl)
+
+    meta_box.append(sub_row)
     hbox.append(meta_box)
 
     is_local = (
@@ -281,20 +543,24 @@ def make_track_row(
     if track.is_liked:
         like_btn.add_css_class("accent")
 
+    def _apply_like_visual(liked: bool) -> None:
+        like_btn.set_icon_name(
+            "emblem-favorite-symbolic" if liked else "non-starred-symbolic"
+        )
+        like_btn.set_tooltip_text("Unlike" if liked else "Like")
+        if liked:
+            like_btn.add_css_class("accent")
+        else:
+            like_btn.remove_css_class("accent")
+
     def _toggle_like(_btn: Gtk.Button | None = None) -> None:
         new_liked = not track.is_liked
         rating = "LIKE" if new_liked else "INDIFFERENT"
 
         def _done(_ok: bool) -> None:
             track.is_liked = new_liked
-            like_btn.set_icon_name(
-                "emblem-favorite-symbolic" if new_liked else "non-starred-symbolic"
-            )
-            like_btn.set_tooltip_text("Unlike" if new_liked else "Like")
-            if new_liked:
-                like_btn.add_css_class("accent")
-            else:
-                like_btn.remove_css_class("accent")
+            _apply_like_visual(new_liked)
+            player.notify_track_liked(track.video_id, new_liked)
             if on_toast is not None:
                 on_toast("Added to Liked Songs" if new_liked else "Removed from Liked Songs")
 
@@ -355,10 +621,7 @@ def make_track_row(
             on_toast(f"Added '{track.title}' to queue") if on_toast else None,
         ),
     )
-    _add_menu_action(
-        "Like / Unlike",
-        lambda: _toggle_like(),
-    )
+    _add_menu_action("Like / Unlike", lambda: _toggle_like())
 
     def _open_add_to_playlist() -> None:
         dlg = AddToPlaylistDialog(
@@ -462,18 +725,39 @@ def make_track_row(
 
     _add_menu_action("Start Radio", _start_radio)
 
-    if track.album_id and on_open_album is not None:
-        _add_menu_action(
-            "Go to Album",
-            lambda: on_open_album(
-                Album(
-                    browse_id=track.album_id or "",
-                    title=track.album or "Album",
-                    artists=list(track.artists),
-                    thumbnail_url=track.thumbnail_url,
+    if artist_pairs and on_open_artist_ref is not None:
+        if len(artist_pairs) == 1:
+            _add_menu_action(
+                f"Go to Artist ({artist_pairs[0][0]})",
+                lambda: on_open_artist_ref(artist_pairs[0][0], artist_pairs[0][1]),
+            )
+        else:
+            for a_name, a_cid in artist_pairs[:3]:
+                _add_menu_action(
+                    f"Go to Artist: {a_name}",
+                    lambda n=a_name, c=a_cid: on_open_artist_ref(n, c),
                 )
-            ),
-        )
+
+    if (track.album_id and on_open_album is not None) or (
+        track.album and on_open_album_ref is not None
+    ):
+        def _go_album() -> None:
+            if track.album_id and on_open_album is not None:
+                on_open_album(
+                    Album(
+                        browse_id=track.album_id,
+                        title=track.album or "Album",
+                        artists=list(track.artists),
+                        artist_ids=list(track.artist_ids),
+                        thumbnail_url=track.thumbnail_url,
+                    )
+                )
+            elif track.album and on_open_album_ref is not None:
+                on_open_album_ref(
+                    track.album, track.album_id, list(track.artists), track.thumbnail_url
+                )
+
+        _add_menu_action("Go to Album", _go_album)
 
     if owned_playlist_id and track.set_video_id:
         def _remove_from_pl() -> None:
@@ -514,8 +798,19 @@ def make_track_row(
     return row
 
 
+def _format_total_duration(tracks: list[Track]) -> str | None:
+    total = sum(max(0, t.duration_sec) for t in tracks)
+    if total <= 0:
+        return None
+    hours, rem = divmod(total, 3600)
+    mins = max(1, round(rem / 60))
+    if hours > 0:
+        return f"{hours} hr {mins} min"
+    return f"{mins} min"
+
+
 class DetailView(Gtk.Box):
-    """Unified Album, Playlist, and Artist detail view."""
+    """Adaptive YouTube Music mobile-inspired Album, Playlist, and Artist detail view."""
 
     def __init__(
         self,
@@ -529,6 +824,9 @@ class DetailView(Gtk.Box):
         settings: Gio.Settings | None = None,
         on_back: Callable[[], None],
         on_open_album: Callable[[Album], None],
+        on_open_artist: Callable[[Artist], None] | None = None,
+        on_open_artist_ref: ArtistOpenCallback | None = None,
+        on_open_album_ref: AlbumOpenCallback | None = None,
         on_open_downloads: Callable[[], None],
         on_auth_expired: Callable[[], None],
         on_network_offline: Callable[[], None],
@@ -546,6 +844,9 @@ class DetailView(Gtk.Box):
         self._settings = settings
         self._on_back = on_back
         self._on_open_album = on_open_album
+        self._on_open_artist = on_open_artist
+        self._on_open_artist_ref = on_open_artist_ref
+        self._on_open_album_ref = on_open_album_ref
         self._on_open_downloads = on_open_downloads
         self._on_auth_expired = on_auth_expired
         self._on_network_offline = on_network_offline
@@ -554,6 +855,8 @@ class DetailView(Gtk.Box):
 
         self._current_item: Album | Playlist | Artist | None = None
         self._load_generation = 0
+        self._is_compact = False
+        self._scale_factor = 1.0
 
         self._view_stack = Gtk.Stack()
         self._view_stack.set_vhomogeneous(False)
@@ -567,8 +870,9 @@ class DetailView(Gtk.Box):
         self._scroll.set_vexpand(True)
 
         self._clamp = Adw.Clamp()
-        self._clamp.set_maximum_size(960)
-        self._clamp.set_margin_top(16)
+        self._clamp.set_maximum_size(1060)
+        self._clamp.set_tightening_threshold(620)
+        self._clamp.set_margin_top(14)
         self._clamp.set_margin_bottom(28)
         self._clamp.set_margin_start(18)
         self._clamp.set_margin_end(18)
@@ -583,6 +887,35 @@ class DetailView(Gtk.Box):
         self._view_stack.add_named(self._status_box, "status")
 
         self.append(self._view_stack)
+
+    def set_compact(self, compact: bool) -> None:
+        """Dynamically adapt hero proportions and padding when window resizes."""
+        if compact == self._is_compact:
+            return
+        self._is_compact = compact
+        margin = 10 if compact else 18
+        self._clamp.set_margin_start(margin)
+        self._clamp.set_margin_end(margin)
+        self._rerender_current_if_loaded()
+
+    def set_scale(self, scale_factor: float) -> None:
+        """Update artwork sizes when UI scale changes in Preferences."""
+        clamped = max(0.85, min(1.4, float(scale_factor)))
+        if abs(clamped - self._scale_factor) < 0.01:
+            return
+        self._scale_factor = clamped
+        self._rerender_current_if_loaded()
+
+    def _rerender_current_if_loaded(self) -> None:
+        if self._view_stack.get_visible_child_name() != "content":
+            return
+        item = self._current_item
+        if isinstance(item, Album) and item.tracks:
+            self._render_album(item)
+        elif isinstance(item, Artist) and (item.top_songs or item.albums or item.name):
+            self._render_artist(item)
+        elif isinstance(item, Playlist) and (item.tracks or item.title):
+            self._render_playlist(item)
 
     def _clear_body(self) -> None:
         for box in (self._root_box, self._status_box):
@@ -746,66 +1079,6 @@ class DetailView(Gtk.Box):
             status.set_child(retry_btn)
         self._status_box.append(status)
 
-    def _build_header(
-        self,
-        *,
-        title: str,
-        subtitle: str,
-        description: str | None,
-        thumb_url: str | None,
-        icon_name: str,
-        actions: list[Gtk.Widget],
-    ) -> None:
-        hero = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=20)
-        hero.set_valign(Gtk.Align.START)
-
-        art = make_art_box(
-            size=168,
-            url=thumb_url,
-            artwork_cache=self._artwork_cache,
-            icon_name=icon_name,
-        )
-        hero.append(art)
-
-        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
-        info.set_hexpand(True)
-        info.set_valign(Gtk.Align.CENTER)
-
-        t_lbl = Gtk.Label(label=title)
-        t_lbl.set_xalign(0.0)
-        t_lbl.set_wrap(True)
-        t_lbl.add_css_class("title-1")
-        info.append(t_lbl)
-
-        if subtitle:
-            s_lbl = Gtk.Label(label=subtitle)
-            s_lbl.set_xalign(0.0)
-            s_lbl.set_wrap(True)
-            s_lbl.add_css_class("dimmed")
-            info.append(s_lbl)
-
-        if description:
-            d_lbl = Gtk.Label(label=description)
-            d_lbl.set_xalign(0.0)
-            d_lbl.set_wrap(True)
-            d_lbl.set_lines(3)
-            d_lbl.set_ellipsize(Pango.EllipsizeMode.END)
-            d_lbl.add_css_class("caption")
-            info.append(d_lbl)
-
-        action_wrap = Gtk.FlowBox()
-        action_wrap.set_selection_mode(Gtk.SelectionMode.NONE)
-        action_wrap.set_column_spacing(8)
-        action_wrap.set_row_spacing(8)
-        action_wrap.set_min_children_per_line(1)
-        action_wrap.set_max_children_per_line(6)
-        for btn in actions:
-            action_wrap.append(btn)
-        info.append(action_wrap)
-
-        hero.append(info)
-        self._root_box.append(hero)
-
     def _download_tracks_batch(self, tracks: list[Track], label: str) -> None:
         if not tracks:
             return
@@ -827,91 +1100,573 @@ class DetailView(Gtk.Box):
             ),
         )
 
+    # ------------------------------------------------------------------
+    # YouTube Music Mobile-Inspired Album View
+    # ------------------------------------------------------------------
+
     def _render_album(self, album: Album) -> None:
         self._clear_body()
         self._view_stack.set_visible_child_name("content")
-        subtitle_parts = [", ".join(album.artists)] if album.artists else []
+        self._scroll.get_vadjustment().set_value(0.0)
+
+        hero_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        hero_box.add_css_class("cadence-album-hero")
+        hero_box.set_halign(Gtk.Align.FILL)
+
+        cover_sz = int(round((164 if self._is_compact else 208) * self._scale_factor))
+        cover = make_art_box(
+            size=cover_sz,
+            url=album.thumbnail_url,
+            artwork_cache=self._artwork_cache,
+            icon_name="media-optical-symbolic",
+        )
+        cover.set_halign(Gtk.Align.CENTER)
+        hero_box.append(cover)
+
+        title_lbl = Gtk.Label(label=album.title or "Album")
+        title_lbl.add_css_class("title-1")
+        title_lbl.set_wrap(True)
+        title_lbl.set_justify(Gtk.Justification.CENTER)
+        title_lbl.set_halign(Gtk.Align.CENTER)
+        hero_box.append(title_lbl)
+
+        # Clickable Artist chip (YouTube Music mobile style)
+        artist_pairs: list[tuple[str, str | None]] = []
+        for idx, name in enumerate(album.artists):
+            if name:
+                cid = album.artist_ids[idx] if idx < len(album.artist_ids) else None
+                artist_pairs.append((name, cid))
+
+        if artist_pairs:
+            chip_btn = Gtk.Button()
+            chip_btn.add_css_class("flat")
+            chip_btn.add_css_class("cadence-entity-chip")
+            chip_btn.set_halign(Gtk.Align.CENTER)
+            chip_btn.set_tooltip_text("View Artist")
+
+            chip_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+            chip_icon = Gtk.Image.new_from_icon_name("avatar-default-symbolic")
+            chip_icon.set_pixel_size(14)
+            chip_inner.append(chip_icon)
+            chip_lbl = Gtk.Label(label=", ".join(n for n, _ in artist_pairs))
+            chip_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            chip_lbl.set_max_width_chars(32)
+            chip_inner.append(chip_lbl)
+            chip_btn.set_child(chip_inner)
+
+            if self._on_open_artist_ref is not None:
+                chip_btn.connect(
+                    "clicked",
+                    lambda b, p=artist_pairs: present_artist_chooser(
+                        b, p, self._on_open_artist_ref  # type: ignore[arg-type]
+                    ),
+                )
+            hero_box.append(chip_btn)
+
+        meta_parts = ["Album"]
         if album.year:
-            subtitle_parts.append(album.year)
-        subtitle_parts.append(f"{len(album.tracks)} tracks")
+            meta_parts.append(album.year)
+        if album.tracks:
+            meta_parts.append(
+                f"{len(album.tracks)} song" if len(album.tracks) == 1 else f"{len(album.tracks)} songs"
+            )
+        dur_text = album.duration_text or _format_total_duration(album.tracks)
+        if dur_text:
+            meta_parts.append(dur_text)
+        meta_lbl = Gtk.Label(label=" • ".join(meta_parts))
+        meta_lbl.add_css_class("dimmed")
+        meta_lbl.add_css_class("caption")
+        meta_lbl.set_halign(Gtk.Align.CENTER)
+        hero_box.append(meta_lbl)
 
-        play_btn = Gtk.Button(label="Play")
-        play_btn.add_css_class("suggested-action")
-        play_btn.add_css_class("pill")
-        play_btn.set_sensitive(bool(album.tracks))
-        play_btn.connect(
-            "clicked", lambda _b: self._player.play_queue(album.tracks, start_index=0)
-        )
+        # Signature YouTube Music circular action strip: Download | Save | PLAY | Shuffle | More
+        action_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=14)
+        action_row.set_halign(Gtk.Align.CENTER)
+        action_row.set_margin_top(4)
 
-        shuffle_btn = Gtk.Button(label="Shuffle")
-        shuffle_btn.add_css_class("pill")
-        shuffle_btn.set_sensitive(bool(album.tracks))
-        shuffle_btn.connect(
-            "clicked", lambda _b: self._play_shuffled(album.tracks)
-        )
-
-        dl_btn = Gtk.Button(label="Download")
-        dl_btn.add_css_class("pill")
+        dl_btn = Gtk.Button.new_from_icon_name("folder-download-symbolic")
+        dl_btn.add_css_class("flat")
+        dl_btn.add_css_class("cadence-ytm-circle-action")
+        dl_btn.set_tooltip_text("Download Album")
         dl_btn.set_sensitive(bool(album.tracks))
         dl_btn.connect(
             "clicked", lambda _b: self._download_tracks_batch(album.tracks, album.title)
         )
+        action_row.append(dl_btn)
 
-        save_btn = Gtk.Button(label="Saved" if album.is_saved else "Save Album")
-        save_btn.add_css_class("pill")
+        save_btn = Gtk.Button.new_from_icon_name(
+            "emblem-ok-symbolic" if album.is_saved else "list-add-symbolic"
+        )
+        save_btn.add_css_class("flat")
+        save_btn.add_css_class("cadence-ytm-circle-action")
+        save_btn.set_tooltip_text(
+            "Remove from Library" if album.is_saved else "Save Album to Library"
+        )
+        if album.is_saved:
+            save_btn.add_css_class("accent")
 
         def _toggle_save(_b: Gtk.Button) -> None:
             target = not album.is_saved
             rating = "LIKE" if target else "INDIFFERENT"
+            target_id = album.audio_playlist_id or album.browse_id
             self._worker_pool.submit(
                 self._ytm_client.rate_playlist,
-                album.browse_id,
+                target_id,
                 rating,
                 on_success=lambda _ok: (
                     setattr(album, "is_saved", target),
-                    save_btn.set_label("Saved" if target else "Save Album"),
-                    self._on_toast("Saved album to library" if target else "Removed album from library"),
+                    save_btn.set_icon_name(
+                        "emblem-ok-symbolic" if target else "list-add-symbolic"
+                    ),
+                    save_btn.set_tooltip_text(
+                        "Remove from Library" if target else "Save Album to Library"
+                    ),
+                    save_btn.add_css_class("accent")
+                    if target
+                    else save_btn.remove_css_class("accent"),
+                    self._on_toast(
+                        "Saved album to library" if target else "Removed album from library"
+                    ),
                 ),
                 on_error=self._handle_mutation_error,
             )
 
         save_btn.connect("clicked", _toggle_save)
+        action_row.append(save_btn)
 
-        self._build_header(
-            title=album.title,
-            subtitle=" • ".join(p for p in subtitle_parts if p),
-            description=None,
-            thumb_url=album.thumbnail_url,
-            icon_name="media-optical-symbolic",
-            actions=[play_btn, shuffle_btn, dl_btn, save_btn],
+        play_btn = Gtk.Button.new_from_icon_name("media-playback-start-symbolic")
+        play_btn.add_css_class("cadence-ytm-play-circle")
+        play_btn.set_tooltip_text("Play Album")
+        play_btn.set_sensitive(bool(album.tracks))
+        play_btn.connect(
+            "clicked", lambda _b: self._player.play_queue(album.tracks, start_index=0)
         )
-        self._append_track_list(album.tracks)
+        action_row.append(play_btn)
+
+        shuffle_btn = Gtk.Button.new_from_icon_name("media-playlist-shuffle-symbolic")
+        shuffle_btn.add_css_class("flat")
+        shuffle_btn.add_css_class("cadence-ytm-circle-action")
+        shuffle_btn.set_tooltip_text("Shuffle Album")
+        shuffle_btn.set_sensitive(bool(album.tracks))
+        shuffle_btn.connect("clicked", lambda _b: self._play_shuffled(album.tracks))
+        action_row.append(shuffle_btn)
+
+        more_btn = Gtk.MenuButton()
+        more_btn.set_icon_name("view-more-symbolic")
+        more_btn.add_css_class("flat")
+        more_btn.add_css_class("cadence-ytm-circle-action")
+        more_btn.set_tooltip_text("More Options")
+
+        more_pop = Gtk.Popover()
+        more_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        more_box.set_margin_top(6)
+        more_box.set_margin_bottom(6)
+        more_box.set_margin_start(6)
+        more_box.set_margin_end(6)
+
+        def _add_more(label: str, cb: Callable[[], None]) -> None:
+            b = Gtk.Button(label=label)
+            b.add_css_class("flat")
+            lbl = b.get_child()
+            if isinstance(lbl, Gtk.Label):
+                lbl.set_xalign(0.0)
+            b.connect("clicked", lambda _btn: (more_pop.popdown(), cb()))
+            more_box.append(b)
+
+        _add_more(
+            "Add All to Queue",
+            lambda: (
+                self._player.queue.extend_queue(album.tracks),
+                self._player.emit("queue-changed"),
+                self._on_toast(f"Added {len(album.tracks)} tracks to queue"),
+            ),
+        )
+        if artist_pairs and self._on_open_artist_ref is not None:
+            _add_more(
+                f"Go to Artist ({artist_pairs[0][0]})",
+                lambda: self._on_open_artist_ref(artist_pairs[0][0], artist_pairs[0][1]),  # type: ignore[misc]
+            )
+        more_pop.set_child(more_box)
+        more_btn.set_popover(more_pop)
+        action_row.append(more_btn)
+
+        hero_box.append(action_row)
+        self._root_box.append(hero_box)
+
+        # Warm first track for instant Play click
+        if album.tracks:
+            self._player.warm_track(album.tracks[0])
+
+        self._append_track_list(album.tracks, show_artwork=False)
+
+    # ------------------------------------------------------------------
+    # Artist View (Artist photo cleanly on the LEFT, details & actions on the RIGHT)
+    # ------------------------------------------------------------------
+
+    def _render_artist(self, artist: Artist) -> None:
+        self._clear_body()
+        self._view_stack.set_visible_child_name("content")
+        self._scroll.get_vadjustment().set_value(0.0)
+
+        orient = Gtk.Orientation.VERTICAL if self._is_compact else Gtk.Orientation.HORIZONTAL
+        hero_card = Gtk.Box(orientation=orient, spacing=24 if not self._is_compact else 16)
+        hero_card.add_css_class("cadence-artist-card")
+        hero_card.set_halign(Gtk.Align.FILL)
+        hero_card.set_valign(Gtk.Align.START)
+
+        # LEFT: Crisp, uncropped Artist Photo clearly visible
+        photo_sz = int(round((140 if self._is_compact else 184) * self._scale_factor))
+        photo_box = make_art_box(
+            size=photo_sz,
+            url=artist.thumbnail_url,
+            artwork_cache=self._artwork_cache,
+            icon_name="avatar-default-symbolic",
+            circular=False,
+        )
+        photo_box.set_valign(Gtk.Align.CENTER)
+        photo_box.set_halign(Gtk.Align.CENTER if self._is_compact else Gtk.Align.START)
+        hero_card.append(photo_box)
+
+        # RIGHT: Artist Name, stats, expandable bio, and YTM pill action buttons
+        details_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        details_box.set_hexpand(True)
+        details_box.set_valign(Gtk.Align.CENTER)
+
+        name_lbl = Gtk.Label(label=artist.name or "Artist")
+        name_lbl.set_xalign(0.5 if self._is_compact else 0.0)
+        name_lbl.set_wrap(True)
+        name_lbl.add_css_class("cadence-artist-hero-title")
+        details_box.append(name_lbl)
+
+        stat_parts = []
+        if artist.subscribers:
+            sub_txt = artist.subscribers
+            if "sub" not in sub_txt.lower():
+                sub_txt = f"{sub_txt} subscribers"
+            stat_parts.append(sub_txt)
+        if artist.monthly_audience:
+            stat_parts.append(artist.monthly_audience)
+        if stat_parts:
+            stat_lbl = Gtk.Label(label=" • ".join(stat_parts))
+            stat_lbl.set_xalign(0.5 if self._is_compact else 0.0)
+            stat_lbl.set_wrap(True)
+            stat_lbl.add_css_class("cadence-artist-hero-sub")
+            stat_lbl.add_css_class("caption")
+            details_box.append(stat_lbl)
+
+        if artist.description:
+            bio_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            bio_lbl = Gtk.Label(label=artist.description)
+            bio_lbl.set_xalign(0.5 if self._is_compact else 0.0)
+            bio_lbl.set_wrap(True)
+            bio_lbl.set_lines(3)
+            bio_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            bio_lbl.add_css_class("cadence-artist-hero-sub")
+            bio_lbl.add_css_class("caption")
+            bio_box.append(bio_lbl)
+
+            if len(artist.description) > 150:
+                expanded = [False]
+                more_bio_btn = Gtk.Button(label="More")
+                more_bio_btn.add_css_class("flat")
+                more_bio_btn.add_css_class("cadence-inline-link")
+                more_bio_btn.add_css_class("caption")
+                more_bio_btn.set_halign(
+                    Gtk.Align.CENTER if self._is_compact else Gtk.Align.START
+                )
+
+                def _toggle_bio(_b: Gtk.Button) -> None:
+                    expanded[0] = not expanded[0]
+                    if expanded[0]:
+                        bio_lbl.set_lines(-1)
+                        bio_lbl.set_ellipsize(Pango.EllipsizeMode.NONE)
+                        more_bio_btn.set_label("Less")
+                    else:
+                        bio_lbl.set_lines(3)
+                        bio_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+                        more_bio_btn.set_label("More")
+
+                more_bio_btn.connect("clicked", _toggle_bio)
+                bio_box.append(more_bio_btn)
+
+            details_box.append(bio_box)
+
+        # Signature YouTube Music pill action bar: Shuffle | Radio | Subscribe
+        pill_row = Gtk.FlowBox()
+        pill_row.set_selection_mode(Gtk.SelectionMode.NONE)
+        pill_row.set_homogeneous(False)
+        pill_row.set_column_spacing(8)
+        pill_row.set_row_spacing(8)
+        pill_row.set_min_children_per_line(1)
+        pill_row.set_max_children_per_line(4)
+        pill_row.set_margin_top(6)
+        pill_row.set_halign(Gtk.Align.CENTER if self._is_compact else Gtk.Align.START)
+
+        shuffle_btn = Gtk.Button()
+        shuffle_btn.add_css_class("cadence-ytm-pill-primary")
+        shuf_in = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        shuf_in.append(Gtk.Image.new_from_icon_name("media-playlist-shuffle-symbolic"))
+        shuf_in.append(Gtk.Label(label="Shuffle"))
+        shuffle_btn.set_child(shuf_in)
+        shuffle_btn.set_sensitive(bool(artist.top_songs))
+        shuffle_btn.connect("clicked", lambda _b: self._play_shuffled(artist.top_songs))
+        pill_row.append(shuffle_btn)
+
+        radio_btn = Gtk.Button()
+        radio_btn.add_css_class("cadence-ytm-pill-tonal")
+        rad_in = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        rad_in.append(Gtk.Image.new_from_icon_name("audio-input-microphone-symbolic"))
+        rad_in.append(Gtk.Label(label="Radio"))
+        radio_btn.set_child(rad_in)
+        radio_btn.set_sensitive(bool(artist.top_songs))
+
+        def _start_artist_radio(_b: Gtk.Button) -> None:
+            if not artist.top_songs:
+                return
+            seed = artist.top_songs[0]
+            self._on_toast(f"Starting {artist.name} radio…")
+
+            def _done(tracks: list[Track]) -> None:
+                combined = [seed] + [t for t in tracks if t.video_id != seed.video_id]
+                self._player.play_queue(combined, start_index=0)
+
+            self._worker_pool.submit(
+                self._ytm_client.get_watch_playlist,
+                seed.video_id,
+                25,
+                on_success=_done,
+                on_error=self._handle_mutation_error,
+            )
+
+        radio_btn.connect("clicked", _start_artist_radio)
+        pill_row.append(radio_btn)
+
+        sub_btn = Gtk.Button(
+            label="✓ Subscribed" if artist.is_subscribed else "Subscribe"
+        )
+        sub_btn.add_css_class("cadence-ytm-pill-outline")
+        if artist.is_subscribed:
+            sub_btn.add_css_class("subscribed")
+
+        def _toggle_sub(_b: Gtk.Button) -> None:
+            target = not artist.is_subscribed
+            self._worker_pool.submit(
+                self._ytm_client.subscribe_artist,
+                artist.channel_id,
+                target,
+                on_success=lambda _ok: (
+                    setattr(artist, "is_subscribed", target),
+                    sub_btn.set_label("✓ Subscribed" if target else "Subscribe"),
+                    sub_btn.add_css_class("subscribed")
+                    if target
+                    else sub_btn.remove_css_class("subscribed"),
+                    self._on_toast(
+                        f"Subscribed to {artist.name}"
+                        if target
+                        else f"Unsubscribed from {artist.name}"
+                    ),
+                ),
+                on_error=self._handle_mutation_error,
+            )
+
+        sub_btn.connect("clicked", _toggle_sub)
+        pill_row.append(sub_btn)
+
+        details_box.append(pill_row)
+        hero_card.append(details_box)
+        self._root_box.append(hero_card)
+
+        # Songs section with "Play all" pill
+        if artist.top_songs:
+            self._player.warm_track(artist.top_songs[0])
+            songs_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+            s_lbl = Gtk.Label(label="Songs")
+            s_lbl.set_xalign(0.0)
+            s_lbl.set_hexpand(True)
+            s_lbl.add_css_class("title-2")
+            songs_hdr.append(s_lbl)
+
+            play_all_btn = Gtk.Button(label="Play all")
+            play_all_btn.add_css_class("cadence-ytm-pill-sm")
+            play_all_btn.set_valign(Gtk.Align.CENTER)
+            play_all_btn.connect(
+                "clicked",
+                lambda _b: self._player.play_queue(artist.top_songs, start_index=0),
+            )
+            songs_hdr.append(play_all_btn)
+            self._root_box.append(songs_hdr)
+            self._append_track_list(artist.top_songs)
+
+        # Separate Albums vs Singles & EPs (falling back cleanly to artist.albums)
+        albums_list = artist.studio_albums if artist.studio_albums else artist.albums
+        if albums_list:
+            self._append_album_grid("Albums", albums_list)
+        if artist.singles and artist.studio_albums:
+            self._append_album_grid("Singles & EPs", artist.singles)
+
+        # Fans might also like (circular artist avatars)
+        if artist.related_artists:
+            rel_lbl = Gtk.Label(label="Fans might also like")
+            rel_lbl.set_xalign(0.0)
+            rel_lbl.add_css_class("title-2")
+            self._root_box.append(rel_lbl)
+
+            art_sz = int(round((128 if self._is_compact else 144) * self._scale_factor))
+            rel_flow = make_card_grid()
+            for rel_artist in artist.related_artists:
+                append_media_card(
+                    rel_flow,
+                    make_media_card(
+                        rel_artist,
+                        artwork_cache=self._artwork_cache,
+                        on_open=lambda item: self._on_open_artist(item)
+                        if isinstance(item, Artist) and self._on_open_artist
+                        else None,
+                        on_play=None,
+                        art_size=art_sz,
+                    ),
+                )
+            self._root_box.append(rel_flow)
+
+    def _append_album_grid(self, heading: str, albums: list[Album]) -> None:
+        lbl = Gtk.Label(label=heading)
+        lbl.set_xalign(0.0)
+        lbl.add_css_class("title-2")
+        self._root_box.append(lbl)
+
+        art_sz = int(round((132 if self._is_compact else 152) * self._scale_factor))
+        flow = make_card_grid()
+        for album in albums:
+            append_media_card(
+                flow,
+                make_media_card(
+                    album,
+                    artwork_cache=self._artwork_cache,
+                    on_open=lambda item: self._on_open_album(item)
+                    if isinstance(item, Album)
+                    else None,
+                    on_play=self._play_album_card,
+                    on_open_artist_ref=self._on_open_artist_ref,
+                    art_size=art_sz,
+                ),
+            )
+        self._root_box.append(flow)
+
+    def _play_album_card(self, item: Track | Album | Playlist | Artist) -> None:
+        if not isinstance(item, Album):
+            return
+        self._worker_pool.submit(
+            self._ytm_client.get_album,
+            item.browse_id,
+            on_success=lambda alb: (
+                self._player.play_queue(alb.tracks, 0)
+                if alb.tracks
+                else self._on_toast("Album has no playable tracks")
+            ),
+            on_error=lambda exc: self._on_toast(
+                friendly_error_message(exc, context="playback")
+            ),
+        )
+
+    # ------------------------------------------------------------------
+    # Playlist View (Adaptive Hero)
+    # ------------------------------------------------------------------
+
+    def _build_playlist_header(
+        self,
+        *,
+        title: str,
+        subtitle: str,
+        description: str | None,
+        thumb_url: str | None,
+        icon_name: str,
+        actions: list[Gtk.Widget],
+    ) -> None:
+        orient = Gtk.Orientation.VERTICAL if self._is_compact else Gtk.Orientation.HORIZONTAL
+        hero = Gtk.Box(orientation=orient, spacing=20)
+        hero.add_css_class("cadence-album-hero")
+        hero.set_valign(Gtk.Align.START)
+
+        art_sz = int(round((156 if self._is_compact else 178) * self._scale_factor))
+        art = make_art_box(
+            size=art_sz,
+            url=thumb_url,
+            artwork_cache=self._artwork_cache,
+            icon_name=icon_name,
+        )
+        if self._is_compact:
+            art.set_halign(Gtk.Align.CENTER)
+        hero.append(art)
+
+        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        info.set_hexpand(True)
+        info.set_valign(Gtk.Align.CENTER)
+
+        t_lbl = Gtk.Label(label=title)
+        t_lbl.set_xalign(0.5 if self._is_compact else 0.0)
+        t_lbl.set_wrap(True)
+        t_lbl.add_css_class("title-1")
+        info.append(t_lbl)
+
+        if subtitle:
+            s_lbl = Gtk.Label(label=subtitle)
+            s_lbl.set_xalign(0.5 if self._is_compact else 0.0)
+            s_lbl.set_wrap(True)
+            s_lbl.add_css_class("dimmed")
+            info.append(s_lbl)
+
+        if description:
+            d_lbl = Gtk.Label(label=description)
+            d_lbl.set_xalign(0.5 if self._is_compact else 0.0)
+            d_lbl.set_wrap(True)
+            d_lbl.set_lines(3)
+            d_lbl.set_ellipsize(Pango.EllipsizeMode.END)
+            d_lbl.add_css_class("caption")
+            info.append(d_lbl)
+
+        action_wrap = Gtk.FlowBox()
+        action_wrap.set_selection_mode(Gtk.SelectionMode.NONE)
+        action_wrap.set_column_spacing(8)
+        action_wrap.set_row_spacing(8)
+        action_wrap.set_min_children_per_line(1)
+        action_wrap.set_max_children_per_line(6)
+        if self._is_compact:
+            action_wrap.set_halign(Gtk.Align.CENTER)
+        for btn in actions:
+            action_wrap.append(btn)
+        info.append(action_wrap)
+
+        hero.append(info)
+        self._root_box.append(hero)
 
     def _render_playlist(self, playlist: Playlist) -> None:
         self._clear_body()
         self._view_stack.set_visible_child_name("content")
+        self._scroll.get_vadjustment().set_value(0.0)
         subtitle_parts = []
         if playlist.author:
             subtitle_parts.append(playlist.author)
         subtitle_parts.append(f"{len(playlist.tracks)} tracks")
+        dur_text = _format_total_duration(playlist.tracks)
+        if dur_text:
+            subtitle_parts.append(dur_text)
 
         play_btn = Gtk.Button(label="Play")
-        play_btn.add_css_class("suggested-action")
-        play_btn.add_css_class("pill")
+        play_btn.add_css_class("cadence-ytm-pill-primary")
         play_btn.set_sensitive(bool(playlist.tracks))
         play_btn.connect(
             "clicked", lambda _b: self._player.play_queue(playlist.tracks, start_index=0)
         )
 
         shuffle_btn = Gtk.Button(label="Shuffle")
-        shuffle_btn.add_css_class("pill")
+        shuffle_btn.add_css_class("cadence-ytm-pill-tonal")
         shuffle_btn.set_sensitive(bool(playlist.tracks))
         shuffle_btn.connect(
             "clicked", lambda _b: self._play_shuffled(playlist.tracks)
         )
 
         dl_btn = Gtk.Button(label="Download")
-        dl_btn.add_css_class("pill")
+        dl_btn.add_css_class("cadence-ytm-pill-outline")
         dl_btn.set_sensitive(bool(playlist.tracks))
 
         def _download_playlist(_b: Gtk.Button) -> None:
@@ -942,7 +1697,7 @@ class DetailView(Gtk.Box):
 
         if playlist.is_owned:
             edit_btn = Gtk.Button(label="Edit")
-            edit_btn.add_css_class("pill")
+            edit_btn.add_css_class("cadence-ytm-pill-outline")
             edit_btn.connect("clicked", lambda _b: self._open_edit_playlist(playlist))
             actions.append(edit_btn)
 
@@ -953,7 +1708,7 @@ class DetailView(Gtk.Box):
             actions.append(del_btn)
         else:
             save_btn = Gtk.Button(label="Save Playlist")
-            save_btn.add_css_class("pill")
+            save_btn.add_css_class("cadence-ytm-pill-outline")
             save_btn.connect(
                 "clicked",
                 lambda _b: self._worker_pool.submit(
@@ -966,7 +1721,7 @@ class DetailView(Gtk.Box):
             )
             actions.append(save_btn)
 
-        self._build_header(
+        self._build_playlist_header(
             title=playlist.title,
             subtitle=" • ".join(subtitle_parts),
             description=playlist.description,
@@ -974,90 +1729,13 @@ class DetailView(Gtk.Box):
             icon_name="view-list-symbolic",
             actions=actions,
         )
+        if playlist.tracks:
+            self._player.warm_track(playlist.tracks[0])
         self._append_track_list(
             playlist.tracks,
             owned_playlist_id=playlist.playlist_id if playlist.is_owned else None,
             playlist_ref=playlist,
         )
-
-    def _render_artist(self, artist: Artist) -> None:
-        self._clear_body()
-        self._view_stack.set_visible_child_name("content")
-        play_btn = Gtk.Button(label="Play Top Songs")
-        play_btn.add_css_class("suggested-action")
-        play_btn.add_css_class("pill")
-        play_btn.set_sensitive(bool(artist.top_songs))
-        play_btn.connect(
-            "clicked",
-            lambda _b: self._player.play_queue(artist.top_songs, start_index=0),
-        )
-
-        sub_btn = Gtk.Button(
-            label="Subscribed" if artist.is_subscribed else "Subscribe"
-        )
-        sub_btn.add_css_class("pill")
-
-        def _toggle_sub(_b: Gtk.Button) -> None:
-            target = not artist.is_subscribed
-            self._worker_pool.submit(
-                self._ytm_client.subscribe_artist,
-                artist.channel_id,
-                target,
-                on_success=lambda _ok: (
-                    setattr(artist, "is_subscribed", target),
-                    sub_btn.set_label("Subscribed" if target else "Subscribe"),
-                    self._on_toast(
-                        f"Subscribed to {artist.name}"
-                        if target
-                        else f"Unsubscribed from {artist.name}"
-                    ),
-                ),
-                on_error=self._handle_mutation_error,
-            )
-
-        sub_btn.connect("clicked", _toggle_sub)
-
-        self._build_header(
-            title=artist.name,
-            subtitle=artist.subscribers or "Artist",
-            description=artist.description,
-            thumb_url=artist.thumbnail_url,
-            icon_name="avatar-default-symbolic",
-            actions=[play_btn, sub_btn],
-        )
-
-        if artist.top_songs:
-            lbl = Gtk.Label(label="Top Songs")
-            lbl.set_xalign(0.0)
-            lbl.add_css_class("title-3")
-            self._root_box.append(lbl)
-            self._append_track_list(artist.top_songs)
-
-        if artist.albums:
-            lbl = Gtk.Label(label="Albums & Singles")
-            lbl.set_xalign(0.0)
-            lbl.add_css_class("title-3")
-            self._root_box.append(lbl)
-
-            flow = Gtk.FlowBox()
-            flow.set_selection_mode(Gtk.SelectionMode.NONE)
-            flow.set_homogeneous(True)
-            flow.set_column_spacing(12)
-            flow.set_row_spacing(12)
-            flow.set_min_children_per_line(2)
-            flow.set_max_children_per_line(6)
-            for album in artist.albums:
-                flow.append(
-                    make_media_card(
-                        album,
-                        artwork_cache=self._artwork_cache,
-                        on_open=lambda item: self._on_open_album(item)
-                        if isinstance(item, Album)
-                        else None,
-                        on_play=None,
-                    )
-                )
-            self._root_box.append(flow)
 
     def _append_track_list(
         self,
@@ -1065,6 +1743,7 @@ class DetailView(Gtk.Box):
         *,
         owned_playlist_id: str | None = None,
         playlist_ref: Playlist | None = None,
+        show_artwork: bool = True,
     ) -> None:
         if not tracks:
             empty = Adw.StatusPage()
@@ -1104,10 +1783,13 @@ class DetailView(Gtk.Box):
                 worker_pool=self._worker_pool,
                 settings=self._settings,
                 owned_playlist_id=owned_playlist_id,
+                show_artwork=show_artwork,
                 on_play=lambda t, lst=tracks: self._player.play_queue(
                     lst, start_index=lst.index(t) if t in lst else 0
                 ),
                 on_open_album=self._on_open_album,
+                on_open_artist_ref=self._on_open_artist_ref,
+                on_open_album_ref=self._on_open_album_ref,
                 on_auth_expired=self._on_auth_expired,
                 on_toast=self._on_toast,
                 on_removed_from_playlist=_on_removed,

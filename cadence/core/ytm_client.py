@@ -85,11 +85,45 @@ def _is_network_error(exc: Exception) -> bool:
     )
 
 
-def _pick_thumbnail(thumbnails: Any) -> str | None:
+_GOOGLE_THUMB_HOST_RE = re.compile(
+    r"^https?://(lh\d+\.googleusercontent\.com|yt\d+\.ggpht\.com|yt\d+\.googleusercontent\.com)/",
+    re.IGNORECASE,
+)
+_GOOGLE_WH_RE = re.compile(r"=w\d+-h\d+([^/?#]*)$")
+_GOOGLE_S_RE = re.compile(r"=s\d+([^/?#]*)$")
+_YTIMG_LOW_RE = re.compile(
+    r"^(https?://i\.ytimg\.com/vi/[^/]+/)(?:default|mqdefault|hqdefault|sddefault)(\.jpg(?:\?.*)?)$",
+    re.IGNORECASE,
+)
+
+
+def upgrade_thumbnail_url(
+    url: str | None,
+    *,
+    width: int = 1080,
+    height: int = 1080,
+) -> str | None:
+    """Upgrade low-res Google/YouTube CDN thumbnail URLs to crisp high-resolution variants."""
+    if not url:
+        return url
+    if _GOOGLE_THUMB_HOST_RE.match(url):
+        if _GOOGLE_WH_RE.search(url):
+            return _GOOGLE_WH_RE.sub(f"=w{width}-h{height}-l90-rj", url)
+        if _GOOGLE_S_RE.search(url):
+            return _GOOGLE_S_RE.sub(f"=w{width}-h{height}-l90-rj", url)
+    m = _YTIMG_LOW_RE.match(url)
+    if m:
+        return f"{m.group(1)}sddefault{m.group(2)}"
+    return url
+
+
+def _pick_thumbnail(thumbnails: Any, *, prefer_banner: bool = False) -> str | None:
     if not isinstance(thumbnails, list) or not thumbnails:
         return None
     best_url: str | None = None
     best_area = -1
+    best_w = 0
+    best_h = 0
     for entry in thumbnails:
         if not isinstance(entry, dict):
             continue
@@ -102,7 +136,13 @@ def _pick_thumbnail(thumbnails: Any) -> str | None:
         if area >= best_area:
             best_area = area
             best_url = url
-    return best_url
+            best_w = width
+            best_h = height
+    if best_url is None:
+        return None
+    if prefer_banner and best_w > 0 and best_h > 0 and (best_w / max(1, best_h)) >= 1.35:
+        return upgrade_thumbnail_url(best_url, width=1600, height=900)
+    return upgrade_thumbnail_url(best_url, width=1080, height=1080)
 
 
 def _parse_int(value: Any, default: int = 0) -> int:
@@ -136,26 +176,38 @@ def _parse_duration(item: dict[str, Any]) -> int:
     return 0
 
 
-def _parse_artists(raw: Any) -> list[str]:
+def _parse_artists_with_ids(raw: Any) -> tuple[list[str], list[str | None]]:
     if not raw:
-        return []
+        return ([], [])
     if isinstance(raw, str):
         cleaned = raw.strip()
-        return [cleaned] if cleaned else []
+        return ([cleaned], [None]) if cleaned else ([], [])
     if isinstance(raw, dict):
         name = raw.get("name")
-        return [str(name)] if name else []
+        if not name:
+            return ([], [])
+        cid = raw.get("id") or raw.get("browseId") or raw.get("channelId")
+        return ([str(name)], [str(cid) if cid else None])
     if isinstance(raw, list):
         names: list[str] = []
+        ids: list[str | None] = []
         for entry in raw:
             if isinstance(entry, dict):
                 name = entry.get("name")
                 if name:
                     names.append(str(name))
+                    cid = entry.get("id") or entry.get("browseId") or entry.get("channelId")
+                    ids.append(str(cid) if cid else None)
             elif isinstance(entry, str) and entry.strip():
                 names.append(entry.strip())
-        return names
-    return []
+                ids.append(None)
+        return (names, ids)
+    return ([], [])
+
+
+def _parse_artists(raw: Any) -> list[str]:
+    names, _ids = _parse_artists_with_ids(raw)
+    return names
 
 
 def _parse_album_ref(raw: Any) -> tuple[str | None, str | None]:
@@ -198,7 +250,7 @@ def _normalize_track(
     default_thumbnail: str | None = None,
     default_liked: bool = False,
 ) -> Track:
-    artists = _parse_artists(
+    artists, artist_ids = _parse_artists_with_ids(
         item.get("artists") if item.get("artists") is not None else item.get("artist")
     )
     album_name, album_id = _parse_album_ref(item.get("album"))
@@ -221,6 +273,7 @@ def _normalize_track(
         video_id=str(item.get("videoId") or ""),
         title=str(item.get("title") or ""),
         artists=artists,
+        artist_ids=artist_ids,
         album=album_name,
         album_id=album_id,
         duration_sec=_parse_duration(item),
@@ -231,15 +284,20 @@ def _normalize_track(
 
 
 def _normalize_album_summary(item: dict[str, Any], *, is_saved: bool = False) -> Album:
+    artists, artist_ids = _parse_artists_with_ids(
+        item.get("artists") if item.get("artists") is not None else item.get("artist")
+    )
     return Album(
         browse_id=str(item.get("browseId") or item.get("id") or ""),
         title=str(item.get("title") or ""),
-        artists=_parse_artists(
-            item.get("artists") if item.get("artists") is not None else item.get("artist")
-        ),
+        artists=artists,
+        artist_ids=artist_ids,
         year=str(item["year"]) if item.get("year") is not None else None,
         thumbnail_url=_pick_thumbnail(item.get("thumbnails") or item.get("thumbnail")),
         is_saved=is_saved,
+        audio_playlist_id=(
+            str(item["audioPlaylistId"]) if item.get("audioPlaylistId") else None
+        ),
     )
 
 
@@ -328,6 +386,7 @@ class YTMClient:
         self._client: Any = None
         self._public_client: Any = None
         self._web_client_context: dict[str, Any] | None = None
+        self._mood_params_cache: dict[str, str] | None = None
         self.update_credentials(creds)
 
     @property
@@ -454,6 +513,106 @@ class YTMClient:
                 shelves.append(Shelf(title=str(raw.get("title") or ""), items=items))
         return shelves
 
+    def _get_mood_params_map(self) -> dict[str, str]:
+        """Fetch and cache YouTube Music mood category title -> params mapping."""
+        with self._lock:
+            if self._mood_params_cache is not None:
+                return dict(self._mood_params_cache)
+        mapping: dict[str, str] = {}
+        try:
+            raw = self._call("get_mood_categories", lambda c: c.get_mood_categories()) or {}
+            if isinstance(raw, dict):
+                for entries in raw.values():
+                    if not isinstance(entries, list):
+                        continue
+                    for entry in entries:
+                        if not isinstance(entry, dict):
+                            continue
+                        title = str(entry.get("title") or "").strip().lower()
+                        params = str(entry.get("params") or "").strip()
+                        if title and params:
+                            mapping[title] = params
+        except (AuthExpiredError, NetworkOfflineError):
+            raise
+        except Exception as exc:
+            logger.debug("Mood categories lookup unavailable (%s); using search fallback", exc)
+        with self._lock:
+            self._mood_params_cache = mapping
+        return dict(mapping)
+
+    def get_mood_feed(self, mood: str) -> list[Shelf]:
+        """Fetch curated YouTube Music playlists and quick-play tracks for a mood chip."""
+        clean = mood.strip()
+        if not clean:
+            return self.get_home(limit=8)
+
+        mood_lower = clean.lower()
+        synonyms: dict[str, tuple[str, ...]] = {
+            "energize": ("energize", "energy", "feel good", "party"),
+            "focus": ("focus", "study", "concentration"),
+            "relax": ("relax", "chill", "sleep", "calm"),
+            "workout": ("workout", "fitness", "gym"),
+            "commute": ("commute", "drive", "travel"),
+        }
+        keywords = synonyms.get(mood_lower, (mood_lower,))
+
+        playlists: list[Playlist] = []
+        try:
+            params_map = self._get_mood_params_map()
+            matched_params: str | None = None
+            for kw in keywords:
+                if kw in params_map:
+                    matched_params = params_map[kw]
+                    break
+            if matched_params is None:
+                for title_key, params_val in params_map.items():
+                    if any(kw in title_key for kw in keywords):
+                        matched_params = params_val
+                        break
+            if matched_params:
+                raw_pls = (
+                    self._call(
+                        "get_mood_playlists",
+                        lambda c, p=matched_params: c.get_mood_playlists(p),
+                    )
+                    or []
+                )
+                playlists = [
+                    _normalize_playlist_summary(p)
+                    for p in raw_pls
+                    if isinstance(p, dict) and (p.get("playlistId") or p.get("browseId"))
+                ]
+        except (AuthExpiredError, NetworkOfflineError):
+            raise
+        except Exception as exc:
+            logger.debug("Mood playlists fetch failed for %r (%s); falling back", clean, exc)
+
+        # Fetch quick-play mix tracks + fallback playlists if mood categories returned none
+        songs: list[Track] = []
+        try:
+            song_res = self.search(f"{clean} music mix", filter_type="songs")
+            songs = song_res.songs[:9]
+        except (AuthExpiredError, NetworkOfflineError):
+            raise
+        except Exception as exc:
+            logger.debug("Mood songs lookup failed for %r: %s", clean, exc)
+
+        if not playlists:
+            try:
+                pl_res = self.search(f"{clean} mix playlist", filter_type="playlists")
+                playlists = pl_res.playlists[:12]
+            except (AuthExpiredError, NetworkOfflineError):
+                raise
+            except Exception as exc:
+                logger.debug("Mood playlists fallback failed for %r: %s", clean, exc)
+
+        shelves: list[Shelf] = []
+        if songs:
+            shelves.append(Shelf(title=f"Quick picks • {clean}", items=list(songs)))
+        if playlists:
+            shelves.append(Shelf(title=f"{clean} Mixes & Playlists", items=list(playlists)))
+        return shelves
+
     def get_explore(self) -> list[Shelf]:
         """Fetch Explore sections normalized as Shelf objects."""
         raw = self._call("get_explore", lambda c: c.get_explore()) or {}
@@ -554,6 +713,7 @@ class YTMClient:
         raw = self._call("get_album", lambda c: c.get_album(browse_id)) or {}
         title = str(raw.get("title") or "")
         thumb = _pick_thumbnail(raw.get("thumbnails"))
+        artists, artist_ids = _parse_artists_with_ids(raw.get("artists") or raw.get("artist"))
         tracks = [
             _normalize_track(
                 t,
@@ -564,32 +724,54 @@ class YTMClient:
             for t in (raw.get("tracks") or [])
             if isinstance(t, dict) and t.get("videoId")
         ]
+        # Fill missing track artist_ids from album artist_ids when single-artist match
+        for tr in tracks:
+            if not tr.artists and artists:
+                tr.artists = list(artists)
+                tr.artist_ids = list(artist_ids)
+            elif len(tr.artists) == len(artists) and all(cid is None for cid in tr.artist_ids):
+                if [a.lower() for a in tr.artists] == [a.lower() for a in artists]:
+                    tr.artist_ids = list(artist_ids)
+
         is_saved = bool(raw.get("inLibrary", False)) or (
             str(raw.get("likeStatus") or "").upper() == "LIKE"
         )
         return Album(
             browse_id=browse_id,
             title=title,
-            artists=_parse_artists(raw.get("artists") or raw.get("artist")),
+            artists=artists,
+            artist_ids=artist_ids,
             year=str(raw["year"]) if raw.get("year") is not None else None,
             thumbnail_url=thumb,
             tracks=tracks,
             is_saved=is_saved,
+            audio_playlist_id=(
+                str(raw["audioPlaylistId"]) if raw.get("audioPlaylistId") else None
+            ),
+            description=str(raw["description"]) if raw.get("description") else None,
+            duration_text=str(raw["duration"]) if raw.get("duration") else None,
         )
 
     def get_artist(self, channel_id: str) -> Artist:
-        """Fetch artist details, top songs, and albums."""
+        """Fetch artist details, top songs, albums, singles, and related artists."""
         raw = self._call("get_artist", lambda c: c.get_artist(channel_id)) or {}
+        resolved_cid = str(raw.get("channelId") or channel_id)
+        artist_name = str(raw.get("name") or raw.get("artist") or "")
+
         songs_block = raw.get("songs") or {}
         top_songs = [
             _normalize_track(t)
             for t in (songs_block.get("results") or [])
             if isinstance(t, dict) and t.get("videoId")
         ]
+        for tr in top_songs:
+            if artist_name and not tr.artists:
+                tr.artists = [artist_name]
+                tr.artist_ids = [resolved_cid]
 
-        albums: list[Album] = []
-        artist_name = str(raw.get("name") or raw.get("artist") or "")
-        for section_key in ("albums", "singles"):
+        studio_albums: list[Album] = []
+        singles: list[Album] = []
+        for section_key, bucket in (("albums", studio_albums), ("singles", singles)):
             section = raw.get(section_key) or {}
             for entry in section.get("results") or []:
                 if not isinstance(entry, dict):
@@ -597,16 +779,34 @@ class YTMClient:
                 album = _normalize_album_summary(entry)
                 if not album.artists and artist_name:
                     album.artists = [artist_name]
-                albums.append(album)
+                    album.artist_ids = [resolved_cid]
+                bucket.append(album)
+
+        related_artists: list[Artist] = []
+        related_section = raw.get("related") or {}
+        for entry in related_section.get("results") or []:
+            if not isinstance(entry, dict):
+                continue
+            rel = _normalize_artist_summary(entry)
+            if rel.channel_id and rel.name:
+                related_artists.append(rel)
 
         return Artist(
-            channel_id=str(raw.get("channelId") or channel_id),
+            channel_id=resolved_cid,
             name=artist_name,
-            thumbnail_url=_pick_thumbnail(raw.get("thumbnails")),
+            thumbnail_url=_pick_thumbnail(raw.get("thumbnails"), prefer_banner=False),
             subscribers=str(raw["subscribers"]) if raw.get("subscribers") else None,
+            monthly_audience=(
+                str(raw["monthlyListeners"])
+                if raw.get("monthlyListeners")
+                else (str(raw["views"]) if raw.get("views") else None)
+            ),
             description=str(raw["description"]) if raw.get("description") else None,
             top_songs=top_songs,
-            albums=albums,
+            albums=[*studio_albums, *singles],
+            studio_albums=studio_albums,
+            singles=singles,
+            related_artists=related_artists,
             is_subscribed=bool(raw.get("subscribed", False)),
         )
 

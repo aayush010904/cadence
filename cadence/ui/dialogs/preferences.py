@@ -27,6 +27,19 @@ _THEME_OPTIONS: list[tuple[str, str]] = [
     ("oled", "OLED True Black"),
 ]
 
+_SCALE_OPTIONS: list[tuple[str, str]] = [
+    ("85", "85% — Compact"),
+    ("100", "100% — Default"),
+    ("115", "115% — Comfortable"),
+    ("125", "125% — Large"),
+    ("140", "140% — Extra Large"),
+]
+
+_DENSITY_OPTIONS: list[tuple[str, str]] = [
+    ("default", "Default"),
+    ("compact", "Compact"),
+]
+
 _QUALITY_OPTIONS: list[tuple[str, str]] = [
     ("low", "Low (~64 kbps)"),
     ("normal", "Normal (~128 kbps)"),
@@ -142,6 +155,58 @@ class PreferencesDialog(Adw.PreferencesDialog):
         group.add(autoscroll_row)
 
         page.add(group)
+
+        scale_group = Adw.PreferencesGroup()
+        scale_group.set_title("Display &amp; Scaling")
+        scale_group.set_description(
+            "Adjust interface zoom and spacing. You can also press Ctrl++ / Ctrl+- / Ctrl+0."
+        )
+
+        scale_row = Adw.ComboRow()
+        scale_row.set_title("Interface Scale")
+        scale_row.set_subtitle("Scales text, artwork, and spacing across the app")
+        scale_model = Gtk.StringList.new([label for _, label in _SCALE_OPTIONS])
+        scale_row.set_model(scale_model)
+        scale_keys = [k for k, _ in _SCALE_OPTIONS]
+        if schema is None or schema.has_key("ui-scale"):
+            cur_scale = self._settings.get_string("ui-scale")
+            scale_row.set_selected(
+                scale_keys.index(cur_scale) if cur_scale in scale_keys else 1
+            )
+            scale_row.connect(
+                "notify::selected",
+                lambda row, _pspec: self._settings.set_string(
+                    "ui-scale", _SCALE_OPTIONS[row.get_selected()][0]
+                ),
+            )
+        else:
+            scale_row.set_selected(1)
+            scale_row.set_sensitive(False)
+        scale_group.add(scale_row)
+
+        density_row = Adw.ComboRow()
+        density_row.set_title("Layout Density")
+        density_row.set_subtitle("Tighter rows and cards or comfortable default spacing")
+        density_model = Gtk.StringList.new([label for _, label in _DENSITY_OPTIONS])
+        density_row.set_model(density_model)
+        density_keys = [k for k, _ in _DENSITY_OPTIONS]
+        if schema is None or schema.has_key("ui-density"):
+            cur_density = self._settings.get_string("ui-density")
+            density_row.set_selected(
+                density_keys.index(cur_density) if cur_density in density_keys else 0
+            )
+            density_row.connect(
+                "notify::selected",
+                lambda row, _pspec: self._settings.set_string(
+                    "ui-density", _DENSITY_OPTIONS[row.get_selected()][0]
+                ),
+            )
+        else:
+            density_row.set_selected(0)
+            density_row.set_sensitive(False)
+        scale_group.add(density_row)
+
+        page.add(scale_group)
         self.add(page)
 
     def _build_playback_page(self) -> None:

@@ -1,4 +1,4 @@
-"""Main Cadence application window with window controls, back nav, resizable panels, and expandable Now Playing."""
+"""Main Cadence application window: minimal, fully adaptive GNOME / Libadwaita shell."""
 
 from __future__ import annotations
 
@@ -58,7 +58,7 @@ _TITLE_MAP: dict[str, str] = {k: lbl for k, lbl, _ in (_NAV_BROWSE + _NAV_LIBRAR
 
 
 class CadenceWindow(Adw.ApplicationWindow):
-    """Main Libadwaita window with resizable side panels, back history, and expandable Now Playing."""
+    """Main Libadwaita window with adaptive breakpoints, dual overlay drawers, and Now Playing."""
 
     def __init__(
         self,
@@ -78,8 +78,8 @@ class CadenceWindow(Adw.ApplicationWindow):
     ) -> None:
         super().__init__(application=application)
         self.set_title("Cadence")
-        self.set_default_size(1220, 780)
-        self.set_size_request(520, 480)
+        self.set_default_size(1240, 800)
+        self.set_size_request(460, 460)
 
         self._player = player
         self._ytm_client = ytm_client
@@ -100,10 +100,18 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._views: dict[str, Any] = {}
         self._syncing_nav = False
         self._current_palette_url: str | None = None
+        self._is_medium = False
+        self._is_compact = False
+        self._user_wants_right_drawer = False
+        self._syncing_right_drawer = False
 
         self._theme_manager.attach_window(self)
         self._build_ui()
         self._connect_signals()
+        self._apply_ui_scale(
+            self._theme_manager.get_scale_factor(),
+            self._theme_manager.get_ui_density(),
+        )
         self._select_section("home", record_history=True)
 
     def _build_ui(self) -> None:
@@ -114,12 +122,12 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._root_stack.set_hhomogeneous(False)
         self._root_stack.set_vhomogeneous(False)
         self._root_stack.set_transition_type(Gtk.StackTransitionType.SLIDE_UP_DOWN)
-        self._root_stack.set_transition_duration(260)
+        self._root_stack.set_transition_duration(240)
 
-        # --- Page 1: Main Browse Layout ---
+        # --- Page 1: Minimal Main Browse Layout ---
         outer_toolbar = Adw.ToolbarView()
 
-        # Unified Top HeaderBar respecting GNOME desktop window controls
+        # Minimal single top HeaderBar (no scaling button in top bar; scaling lives in Preferences)
         top_header = Adw.HeaderBar()
         top_header.add_css_class("cadence-frosted-header")
         top_header.set_show_end_title_buttons(True)
@@ -147,8 +155,28 @@ class CadenceWindow(Adw.ApplicationWindow):
 
         top_header.pack_start(nav_box)
 
+        # Adaptive centered header title / inline search pill
+        self._header_search = Gtk.SearchEntry()
+        self._header_search.set_placeholder_text("Search songs, artists, albums…")
+        self._header_search.add_css_class("cadence-header-search")
+        self._header_search.set_hexpand(True)
+        self._header_search.set_size_request(180, -1)
+        self._header_search.connect("activate", self._on_header_search_activate)
+
+        search_clamp = Adw.Clamp()
+        search_clamp.set_maximum_size(420)
+        search_clamp.set_tightening_threshold(240)
+        search_clamp.set_child(self._header_search)
+
         self._content_title = Adw.WindowTitle.new("Cadence", "Home")
-        top_header.set_title_widget(self._content_title)
+
+        self._header_center_stack = Gtk.Stack()
+        self._header_center_stack.set_vhomogeneous(False)
+        self._header_center_stack.set_hhomogeneous(False)
+        self._header_center_stack.add_named(search_clamp, "search")
+        self._header_center_stack.add_named(self._content_title, "title")
+        self._header_center_stack.set_visible_child_name("search")
+        top_header.set_title_widget(self._header_center_stack)
 
         self._profile_btn = ProfileMenuButton(
             ytm_client=self._ytm_client,
@@ -165,14 +193,16 @@ class CadenceWindow(Adw.ApplicationWindow):
         )
         top_header.pack_end(self._profile_btn)
 
-        search_shortcut_btn = Gtk.Button.new_from_icon_name("system-search-symbolic")
-        search_shortcut_btn.set_tooltip_text("Search (Ctrl+K)")
-        search_shortcut_btn.connect("clicked", lambda _b: self._select_section("search"))
-        top_header.pack_end(search_shortcut_btn)
+        # Compact-only search shortcut button (shown when centered search pill collapses)
+        self._compact_search_btn = Gtk.Button.new_from_icon_name("system-search-symbolic")
+        self._compact_search_btn.set_tooltip_text("Search (Ctrl+K)")
+        self._compact_search_btn.set_visible(False)
+        self._compact_search_btn.connect("clicked", lambda _b: self._select_section("search"))
+        top_header.pack_end(self._compact_search_btn)
 
         outer_toolbar.add_top_bar(top_header)
 
-        # Compact Bottom PlayerBar
+        # Minimal Bottom PlayerBar with clickable Artist & Album navigation
         self._player_bar = PlayerBar(
             player=self._player,
             artwork_cache=self._artwork_cache,
@@ -183,15 +213,17 @@ class CadenceWindow(Adw.ApplicationWindow):
             on_open_lyrics=self._on_player_bar_open_lyrics,
             on_open_queue=self._on_player_bar_open_queue,
             on_expand_now_playing=self.expand_now_playing,
+            on_open_artist_ref=self.open_artist_ref,
+            on_open_album_ref=self.open_album_ref,
             on_toast=self.show_toast,
         )
         outer_toolbar.add_bottom_bar(self._player_bar)
 
-        # --- Responsive Split Layout: [Sidebar (Adw.OverlaySplitView)] | [Main Content | Queue/Lyrics] ---
+        # --- Dual Adaptive Split Layout: Left Sidebar + Fluid Content + Right Queue/Lyrics Drawer ---
         self._split_view = Adw.OverlaySplitView()
-        self._split_view.set_min_sidebar_width(180)
-        self._split_view.set_max_sidebar_width(240)
-        self._split_view.set_sidebar_width_fraction(0.22)
+        self._split_view.set_min_sidebar_width(176)
+        self._split_view.set_max_sidebar_width(232)
+        self._split_view.set_sidebar_width_fraction(0.20)
         self._sidebar_toggle_btn.bind_property(
             "active",
             self._split_view,
@@ -231,17 +263,17 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._sidebar_scroll.set_child(self._nav_list)
         self._split_view.set_sidebar(self._sidebar_scroll)
 
-        # Inner Resizable Paned: [Main Content] | [Right Queue & Lyrics Pane]
-        self._right_paned = Gtk.Paned(orientation=Gtk.Orientation.HORIZONTAL)
-        self._right_paned.set_wide_handle(True)
-        self._right_paned.set_resize_start_child(True)
-        self._right_paned.set_shrink_start_child(True)
-        self._right_paned.set_resize_end_child(False)
-        self._right_paned.set_shrink_end_child(False)
-        self._right_paned.set_position(720)
+        # Right Adaptive Drawer (Adw.OverlaySplitView at END — collapsed by default for minimal canvas)
+        self._right_split = Adw.OverlaySplitView()
+        self._right_split.set_sidebar_position(Gtk.PackType.END)
+        self._right_split.set_min_sidebar_width(260)
+        self._right_split.set_max_sidebar_width(360)
+        self._right_split.set_sidebar_width_fraction(0.28)
+        self._right_split.set_show_sidebar(False)
+        self._right_split.connect("notify::show-sidebar", self._on_right_drawer_notify)
 
         content_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
-        content_box.set_size_request(280, -1)
+        content_box.set_size_request(260, -1)
 
         self._offline_banner = Adw.Banner()
         self._offline_banner.set_title("You're offline — only Downloads are available")
@@ -267,7 +299,7 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._populate_views()
         content_box.append(self._main_stack)
 
-        self._right_paned.set_start_child(content_box)
+        self._right_split.set_content(content_box)
 
         self._queue_lyrics_pane = QueueLyricsPane(
             player=self._player,
@@ -275,18 +307,19 @@ class CadenceWindow(Adw.ApplicationWindow):
             artwork_cache=self._artwork_cache,
             worker_pool=self._worker_pool,
             settings=self._settings,
+            on_open_artist_ref=self.open_artist_ref,
+            on_open_album_ref=self.open_album_ref,
             on_toast=self.show_toast,
         )
         self._queue_lyrics_pane.add_css_class("cadence-side-pane")
-        self._queue_lyrics_pane.set_size_request(220, -1)
-        self._right_paned.set_end_child(self._queue_lyrics_pane)
+        self._right_split.set_sidebar(self._queue_lyrics_pane)
 
-        self._split_view.set_content(self._right_paned)
+        self._split_view.set_content(self._right_split)
         outer_toolbar.set_content(self._split_view)
 
         self._root_stack.add_named(outer_toolbar, "main")
 
-        # --- Page 2: Expandable Metrolist-Inspired Now Playing View ---
+        # --- Page 2: Minimal Immersive Now Playing View ---
         self._now_playing_view = NowPlayingView(
             player=self._player,
             lyrics_service=self._lyrics_service,
@@ -295,6 +328,8 @@ class CadenceWindow(Adw.ApplicationWindow):
             settings=self._settings,
             on_collapse=self.collapse_now_playing,
             on_toggle_fullscreen=self.toggle_fullscreen,
+            on_open_artist_ref=self.open_artist_ref,
+            on_open_album_ref=self.open_album_ref,
             ytm_client=self._ytm_client,
             storage=self._storage,
             stream_resolver=self._stream_resolver,
@@ -306,7 +341,7 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._toast_overlay.set_child(self._root_stack)
         self.set_content(self._toast_overlay)
 
-        # Window actions & keyboard shortcuts (Alt+Left Back, Escape collapses Now Playing)
+        # Window actions & keyboard shortcuts
         connect_action = Gio.SimpleAction.new("connect-account", None)
         connect_action.connect("activate", lambda _a, _p: self.show_onboarding())
         self.add_action(connect_action)
@@ -320,11 +355,29 @@ class CadenceWindow(Adw.ApplicationWindow):
             lambda _w, _p: self._now_playing_view.set_fullscreen_state(self.is_fullscreen()),
         )
 
-        # Adaptive Breakpoint (< 760sp hides sidebars cleanly; user can re-open via toggles)
-        bp = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 760sp"))
-        bp.connect("apply", self._on_compact_apply)
-        bp.connect("unapply", self._on_compact_unapply)
-        self.add_breakpoint(bp)
+        # Adaptive Multi-Tier Breakpoints for seamless dynamic resizing
+        bp_medium = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 960sp"))
+        bp_medium.connect("apply", self._on_medium_apply)
+        bp_medium.connect("unapply", self._on_medium_unapply)
+        self.add_breakpoint(bp_medium)
+
+        bp_compact = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 780sp"))
+        bp_compact.connect("apply", self._on_compact_apply)
+        bp_compact.connect("unapply", self._on_compact_unapply)
+        self.add_breakpoint(bp_compact)
+
+    def _on_header_search_activate(self, entry: Gtk.SearchEntry) -> None:
+        query = entry.get_text().strip()
+        if not query:
+            self._select_section("search", record_history=True)
+            return
+        self._open_search_with_query(query)
+
+    def _open_search_with_query(self, query: str) -> None:
+        self._select_section("search", record_history=True)
+        view = self._views.get("search")
+        if isinstance(view, SearchView):
+            view.set_query(query, execute=True)
 
     def _on_key_pressed(
         self,
@@ -333,6 +386,9 @@ class CadenceWindow(Adw.ApplicationWindow):
         _keycode: int,
         state: Gdk.ModifierType,
     ) -> bool:
+        ctrl = bool(state & Gdk.ModifierType.CONTROL_MASK)
+        alt = bool(state & Gdk.ModifierType.ALT_MASK)
+
         if keyval == Gdk.KEY_F11:
             self.toggle_fullscreen()
             return True
@@ -343,32 +399,40 @@ class CadenceWindow(Adw.ApplicationWindow):
             if self._root_stack.get_visible_child_name() == "now-playing":
                 self.collapse_now_playing()
                 return True
-        if keyval == Gdk.KEY_Left and (state & Gdk.ModifierType.ALT_MASK):
+        if keyval == Gdk.KEY_Left and alt:
             self.navigate_back()
             return True
-        if keyval == Gdk.KEY_Right and (state & Gdk.ModifierType.ALT_MASK):
+        if keyval == Gdk.KEY_Right and alt:
             self.navigate_forward()
             return True
         if keyval == Gdk.KEY_F9:
             self._split_view.set_show_sidebar(not self._split_view.get_show_sidebar())
             return True
-        if (state & Gdk.ModifierType.CONTROL_MASK) and keyval in (
-            Gdk.KEY_k,
-            Gdk.KEY_K,
-            Gdk.KEY_f,
-            Gdk.KEY_F,
-        ):
-            self._select_section("search", record_history=True)
+        if ctrl and keyval in (Gdk.KEY_plus, Gdk.KEY_equal, Gdk.KEY_KP_Add):
+            pct = self._theme_manager.step_ui_scale(1)
+            self.show_toast(f"Interface scale: {pct}%")
             return True
-        if (state & Gdk.ModifierType.CONTROL_MASK) and keyval in (Gdk.KEY_n, Gdk.KEY_N):
+        if ctrl and keyval in (Gdk.KEY_minus, Gdk.KEY_KP_Subtract):
+            pct = self._theme_manager.step_ui_scale(-1)
+            self.show_toast(f"Interface scale: {pct}%")
+            return True
+        if ctrl and keyval in (Gdk.KEY_0, Gdk.KEY_KP_0):
+            self._theme_manager.set_ui_scale(100)
+            self.show_toast("Interface scale: 100%")
+            return True
+        if ctrl and keyval in (Gdk.KEY_k, Gdk.KEY_K, Gdk.KEY_f, Gdk.KEY_F):
+            if self._header_center_stack.get_visible_child_name() == "search":
+                self._header_search.grab_focus()
+            else:
+                self._select_section("search", record_history=True)
+            return True
+        if ctrl and keyval in (Gdk.KEY_n, Gdk.KEY_N):
             if self._root_stack.get_visible_child_name() == "now-playing":
                 self.collapse_now_playing()
             else:
                 self.expand_now_playing()
             return True
-        if keyval == Gdk.KEY_space and not (
-            state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.ALT_MASK)
-        ):
+        if keyval == Gdk.KEY_space and not (ctrl or alt):
             focus = self.get_focus()
             if not isinstance(focus, (Gtk.Editable, Gtk.TextView, Gtk.SearchEntry, Gtk.Text)):
                 self._player.toggle_play_pause()
@@ -376,18 +440,15 @@ class CadenceWindow(Adw.ApplicationWindow):
         return False
 
     def toggle_fullscreen(self) -> None:
-        """Toggle window fullscreen mode."""
         if self.is_fullscreen():
             self.unfullscreen()
         else:
             self.fullscreen()
 
     def expand_now_playing(self) -> None:
-        """Expand the full-window Apple Music / BitChord-style Now Playing view."""
         self._root_stack.set_visible_child_name("now-playing")
 
     def collapse_now_playing(self) -> None:
-        """Collapse back to the main library view + compact bottom player bar."""
         self._root_stack.set_visible_child_name("main")
 
     def _make_nav_row(self, key: str, label: str, icon_name: str) -> Gtk.ListBoxRow:
@@ -421,13 +482,19 @@ class CadenceWindow(Adw.ApplicationWindow):
             on_open_album=self.open_album,
             on_open_artist=self.open_artist,
             on_open_playlist=self.open_playlist,
+            on_open_artist_ref=self.open_artist_ref,
+            on_open_album_ref=self.open_album_ref,
             on_open_downloads=lambda: self._select_section("downloads"),
             on_auth_expired=self.notify_auth_expired,
             on_network_offline=self.notify_network_offline,
             on_toast=self.show_toast,
         )
 
-        home_view = HomeView(mode="home", **common)
+        home_view = HomeView(
+            mode="home",
+            on_quick_search=self._open_search_with_query,
+            **common,
+        )
         explore_view = HomeView(mode="explore", **common)
         search_view = SearchView(
             storage=self._storage,
@@ -465,6 +532,9 @@ class CadenceWindow(Adw.ApplicationWindow):
             settings=self._settings,
             on_back=self.navigate_back,
             on_open_album=self.open_album,
+            on_open_artist=self.open_artist,
+            on_open_artist_ref=self.open_artist_ref,
+            on_open_album_ref=self.open_album_ref,
             on_open_downloads=lambda: self._select_section("downloads"),
             on_auth_expired=self.notify_auth_expired,
             on_network_offline=self.notify_network_offline,
@@ -479,35 +549,170 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._player.connect("auth-expired", lambda _p: self.notify_auth_expired())
         self._player.connect(
             "error-occurred",
-            lambda _p, msg: self.show_toast(friendly_error_message(RuntimeError(msg), context="playback")),
+            lambda _p, msg: self.show_toast(
+                friendly_error_message(RuntimeError(msg), context="playback")
+            ),
+        )
+        self._theme_manager.add_scale_listener(self._apply_ui_scale)
+
+    def _apply_ui_scale(self, scale_factor: float, _density: str) -> None:
+        for view in self._views.values():
+            if hasattr(view, "set_scale"):
+                view.set_scale(scale_factor)
+        self._now_playing_view.set_scale(scale_factor)
+
+    def _on_right_drawer_notify(self, split: Adw.OverlaySplitView, _pspec: Any) -> None:
+        shown = split.get_show_sidebar()
+        if not self._syncing_right_drawer:
+            self._user_wants_right_drawer = shown
+        self._player_bar.sync_pane_state(
+            shown,
+            self._queue_lyrics_pane.get_visible_tab(),
         )
 
     def _on_player_bar_toggle_pane(self, show: bool) -> None:
-        self._queue_lyrics_pane.set_visible(show)
+        self._user_wants_right_drawer = show
+        self._right_split.set_show_sidebar(show)
 
     def _on_player_bar_open_lyrics(self) -> None:
+        self._user_wants_right_drawer = True
         self._queue_lyrics_pane.show_lyrics_tab()
-        self._queue_lyrics_pane.set_visible(True)
+        self._right_split.set_show_sidebar(True)
 
     def _on_player_bar_open_queue(self) -> None:
+        self._user_wants_right_drawer = True
         self._queue_lyrics_pane.show_queue_tab()
-        self._queue_lyrics_pane.set_visible(True)
+        self._right_split.set_show_sidebar(True)
+
+    def _sync_adaptive_layout(self) -> None:
+        """Synchronize all views, drawers, and header chrome with current window breakpoint."""
+        self._syncing_right_drawer = True
+        try:
+            self._right_split.set_collapsed(self._is_medium or self._is_compact)
+            # Keep right drawer respecting user preference (never pop open on resize)
+            self._right_split.set_show_sidebar(
+                False if self._is_compact else self._user_wants_right_drawer
+            )
+        finally:
+            self._syncing_right_drawer = False
+        self._split_view.set_collapsed(self._is_compact)
+
+        if self._is_compact:
+            self._player_bar.set_width_tier("compact")
+            self._header_center_stack.set_visible_child_name("title")
+            self._compact_search_btn.set_visible(True)
+        elif self._is_medium:
+            self._player_bar.set_width_tier("medium")
+            self._header_center_stack.set_visible_child_name("search")
+            self._compact_search_btn.set_visible(False)
+        else:
+            self._player_bar.set_width_tier("wide")
+            self._header_center_stack.set_visible_child_name("search")
+            self._compact_search_btn.set_visible(False)
+
+        self._now_playing_view.set_compact(self._is_compact)
+        for view in self._views.values():
+            if hasattr(view, "set_compact"):
+                view.set_compact(self._is_compact)
+
+    def _on_medium_apply(self, _bp: Adw.Breakpoint) -> None:
+        self._is_medium = True
+        self._sync_adaptive_layout()
+
+    def _on_medium_unapply(self, _bp: Adw.Breakpoint) -> None:
+        self._is_medium = False
+        self._sync_adaptive_layout()
 
     def _on_compact_apply(self, _bp: Adw.Breakpoint) -> None:
-        self._split_view.set_collapsed(True)
-        self._queue_lyrics_pane.set_visible(False)
-        self._player_bar.set_compact(True)
-        self._player_bar.sync_pane_state(False, self._queue_lyrics_pane.get_visible_tab())
-        self._now_playing_view.set_compact(True)
+        self._is_compact = True
+        self._right_split.set_show_sidebar(False)
+        self._sync_adaptive_layout()
 
     def _on_compact_unapply(self, _bp: Adw.Breakpoint) -> None:
-        self._split_view.set_collapsed(False)
-        self._player_bar.set_compact(False)
-        self._now_playing_view.set_compact(False)
+        self._is_compact = False
+        self._sync_adaptive_layout()
 
     # ------------------------------------------------------------------
-    # Navigation & History Stack
+    # Navigation & Clickable Artist / Album Resolution
     # ------------------------------------------------------------------
+
+    def open_artist_ref(self, name: str, channel_id: str | None = None) -> None:
+        """Navigate directly to Artist View by channel_id, or resolve via search when ID is absent."""
+        clean_name = (name or "").strip()
+        if channel_id:
+            self.open_artist(Artist(channel_id=channel_id, name=clean_name or "Artist"))
+            return
+        if not clean_name:
+            return
+        self.show_toast(f"Opening {clean_name}…")
+
+        def _lookup() -> Artist | None:
+            res = self._ytm_client.search(clean_name, filter_type="artists")
+            if res.artists:
+                for cand in res.artists:
+                    if cand.name.strip().lower() == clean_name.lower() and cand.channel_id:
+                        return cand
+                if res.artists[0].channel_id:
+                    return res.artists[0]
+            return None
+
+        def _done(found: Artist | None) -> None:
+            if found is not None and found.channel_id:
+                self.open_artist(found)
+            else:
+                self._open_search_with_query(clean_name)
+
+        self._worker_pool.submit(
+            _lookup,
+            on_success=_done,
+            on_error=lambda _exc: self._open_search_with_query(clean_name),
+        )
+
+    def open_album_ref(
+        self,
+        title: str,
+        album_id: str | None = None,
+        artists: list[str] | None = None,
+        thumb: str | None = None,
+    ) -> None:
+        """Navigate directly to Album View by browse_id, or resolve via search when ID is absent."""
+        clean_title = (title or "").strip()
+        if album_id:
+            self.open_album(
+                Album(
+                    browse_id=album_id,
+                    title=clean_title or "Album",
+                    artists=list(artists or []),
+                    thumbnail_url=thumb,
+                )
+            )
+            return
+        if not clean_title:
+            return
+        query = f"{clean_title} {artists[0]}".strip() if artists else clean_title
+        self.show_toast(f"Opening {clean_title}…")
+
+        def _lookup() -> Album | None:
+            res = self._ytm_client.search(query, filter_type="albums")
+            if res.albums:
+                for cand in res.albums:
+                    if cand.title.strip().lower() == clean_title.lower() and cand.browse_id:
+                        return cand
+                if res.albums[0].browse_id:
+                    return res.albums[0]
+            return None
+
+        def _done(found: Album | None) -> None:
+            if found is not None and found.browse_id:
+                self.open_album(found)
+            else:
+                self._open_search_with_query(query)
+
+        self._worker_pool.submit(
+            _lookup,
+            on_success=_done,
+            on_error=lambda _exc: self._open_search_with_query(query),
+        )
 
     def _sync_nav_buttons(self) -> None:
         self._back_btn.set_sensitive(self._nav_index > 0)
@@ -536,7 +741,6 @@ class CadenceWindow(Adw.ApplicationWindow):
             self.open_playlist(payload, record_history=False)
 
     def navigate_back(self) -> None:
-        """Step backward in navigation history."""
         if self._nav_index <= 0:
             self._sync_nav_buttons()
             return
@@ -546,7 +750,6 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._restore_history_entry(kind, payload)
 
     def navigate_forward(self) -> None:
-        """Step forward in navigation history."""
         if self._nav_index >= len(self._nav_history) - 1:
             self._sync_nav_buttons()
             return
@@ -597,6 +800,8 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._content_title.set_subtitle(album.title or "Album")
         self._root_stack.set_visible_child_name("main")
         self._main_stack.set_visible_child_name("detail")
+        if self._split_view.get_collapsed():
+            self._split_view.set_show_sidebar(False)
         self._detail_view.show_album(album)
 
     def open_artist(self, artist: Artist, *, record_history: bool = True) -> None:
@@ -606,6 +811,8 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._content_title.set_subtitle(artist.name or "Artist")
         self._root_stack.set_visible_child_name("main")
         self._main_stack.set_visible_child_name("detail")
+        if self._split_view.get_collapsed():
+            self._split_view.set_show_sidebar(False)
         self._detail_view.show_artist(artist)
 
     def open_playlist(self, playlist: Playlist, *, record_history: bool = True) -> None:
@@ -615,6 +822,8 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._content_title.set_subtitle(playlist.title or "Playlist")
         self._root_stack.set_visible_child_name("main")
         self._main_stack.set_visible_child_name("detail")
+        if self._split_view.get_collapsed():
+            self._split_view.set_show_sidebar(False)
         self._detail_view.show_playlist(playlist)
 
     def show_toast(self, message: str) -> None:

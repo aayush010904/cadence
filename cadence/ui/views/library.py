@@ -21,7 +21,14 @@ from cadence.ui.artwork import ArtworkCache
 from cadence.ui.dialogs.playlist_dialog import PlaylistFormDialog
 from cadence.ui.dialogs.preferences import _format_bytes
 from cadence.ui.errors import friendly_error_message
-from cadence.ui.views.detail import make_media_card, make_track_row
+from cadence.ui.views.detail import (
+    AlbumOpenCallback,
+    ArtistOpenCallback,
+    append_media_card,
+    make_card_grid,
+    make_media_card,
+    make_track_row,
+)
 
 
 class LibraryView(Gtk.Box):
@@ -41,6 +48,8 @@ class LibraryView(Gtk.Box):
         on_open_album: Callable[[Album], None],
         on_open_artist: Callable[[Artist], None],
         on_open_playlist: Callable[[Playlist], None],
+        on_open_artist_ref: ArtistOpenCallback | None = None,
+        on_open_album_ref: AlbumOpenCallback | None = None,
         on_open_downloads: Callable[[], None],
         on_open_onboarding: Callable[[], None],
         on_auth_expired: Callable[[], None],
@@ -60,6 +69,8 @@ class LibraryView(Gtk.Box):
         self._on_open_album = on_open_album
         self._on_open_artist = on_open_artist
         self._on_open_playlist = on_open_playlist
+        self._on_open_artist_ref = on_open_artist_ref
+        self._on_open_album_ref = on_open_album_ref
         self._on_open_downloads = on_open_downloads
         self._on_open_onboarding = on_open_onboarding
         self._on_auth_expired = on_auth_expired
@@ -69,6 +80,8 @@ class LibraryView(Gtk.Box):
         self._loaded = False
         self._loading = False
         self._generation = 0
+        self._is_compact = False
+        self._scale_factor = 1.0
 
         self._view_stack = Gtk.Stack()
         self._view_stack.set_vhomogeneous(False)
@@ -98,6 +111,12 @@ class LibraryView(Gtk.Box):
         self._view_stack.add_named(self._status_box, "status")
 
         self.append(self._view_stack)
+
+    def set_compact(self, compact: bool) -> None:
+        self._is_compact = compact
+
+    def set_scale(self, scale_factor: float) -> None:
+        self._scale_factor = max(0.85, min(1.4, float(scale_factor)))
 
     def ensure_loaded(self) -> None:
         if self._section == "downloads":
@@ -259,15 +278,10 @@ class LibraryView(Gtk.Box):
             pl_lbl.add_css_class("title-3")
             self._content_box.append(pl_lbl)
 
-            flow = Gtk.FlowBox()
-            flow.set_selection_mode(Gtk.SelectionMode.NONE)
-            flow.set_homogeneous(True)
-            flow.set_column_spacing(12)
-            flow.set_row_spacing(12)
-            flow.set_min_children_per_line(2)
-            flow.set_max_children_per_line(6)
+            flow = make_card_grid()
             for pl in playlists:
-                flow.append(
+                append_media_card(
+                    flow,
                     make_media_card(
                         pl,
                         artwork_cache=self._artwork_cache,
@@ -277,7 +291,7 @@ class LibraryView(Gtk.Box):
                         on_play=lambda item: self._player.play_queue(item.tracks, 0)
                         if isinstance(item, Playlist) and item.tracks
                         else None,
-                    )
+                    ),
                 )
             self._content_box.append(flow)
 
@@ -390,6 +404,8 @@ class LibraryView(Gtk.Box):
                     lst, start_index=lst.index(t) if t in lst else 0
                 ),
                 on_open_album=self._on_open_album,
+                on_open_artist_ref=self._on_open_artist_ref,
+                on_open_album_ref=self._on_open_album_ref,
                 on_auth_expired=self._on_auth_expired,
                 on_toast=self._on_toast,
                 on_download_changed=(
@@ -400,23 +416,49 @@ class LibraryView(Gtk.Box):
         self._content_box.append(listbox)
 
     def _append_cards_flow(self, items: list[Album] | list[Artist] | list[Playlist]) -> None:
-        flow = Gtk.FlowBox()
-        flow.set_selection_mode(Gtk.SelectionMode.NONE)
-        flow.set_homogeneous(True)
-        flow.set_column_spacing(12)
-        flow.set_row_spacing(12)
-        flow.set_min_children_per_line(2)
-        flow.set_max_children_per_line(6)
+        flow = make_card_grid()
+        art_sz = int(round((132 if self._is_compact else 152) * self._scale_factor))
         for item in items:
-            flow.append(
+            append_media_card(
+                flow,
                 make_media_card(
                     item,
                     artwork_cache=self._artwork_cache,
                     on_open=self._open_item,
-                    on_play=None,
-                )
+                    on_play=self._play_item,
+                    on_open_artist_ref=self._on_open_artist_ref,
+                    art_size=art_sz,
+                ),
             )
         self._content_box.append(flow)
+
+    def _play_item(self, item: Track | Album | Playlist | Artist) -> None:
+        if isinstance(item, Album):
+            self._worker_pool.submit(
+                self._ytm_client.get_album,
+                item.browse_id,
+                on_success=lambda alb: (
+                    self._player.play_queue(alb.tracks, 0)
+                    if alb.tracks
+                    else self._on_toast("Album has no playable tracks")
+                ),
+                on_error=lambda exc: self._on_toast(
+                    friendly_error_message(exc, context="playback")
+                ),
+            )
+        elif isinstance(item, Playlist):
+            self._worker_pool.submit(
+                self._ytm_client.get_playlist,
+                item.playlist_id,
+                on_success=lambda pl: (
+                    self._player.play_queue(pl.tracks, 0)
+                    if pl.tracks
+                    else self._on_toast("Playlist has no playable tracks")
+                ),
+                on_error=lambda exc: self._on_toast(
+                    friendly_error_message(exc, context="playback")
+                ),
+            )
 
     def _open_item(self, item: Track | Album | Playlist | Artist) -> None:
         if isinstance(item, Album):

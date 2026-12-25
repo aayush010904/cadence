@@ -45,6 +45,9 @@ def show_shortcuts_dialog(parent: Gtk.Widget | None = None) -> Adw.ShortcutsDial
     dlg.add(playback_section)
 
     app_section = Adw.ShortcutsSection.new("Application")
+    app_section.add(Adw.ShortcutsItem.new("Zoom In", "<Primary>plus <Primary>equal"))
+    app_section.add(Adw.ShortcutsItem.new("Zoom Out", "<Primary>minus"))
+    app_section.add(Adw.ShortcutsItem.new("Reset Zoom (100%)", "<Primary>0"))
     app_section.add(Adw.ShortcutsItem.new("Preferences", "<Primary>comma"))
     app_section.add(Adw.ShortcutsItem.new("Keyboard Shortcuts", "<Primary>question"))
     app_section.add(Adw.ShortcutsItem.new("Quit", "<Primary>q"))

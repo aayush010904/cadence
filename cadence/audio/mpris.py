@@ -174,13 +174,17 @@ class MprisService:
             return
 
         for iface in self._node_info.interfaces:
-            reg_id = self._connection.register_object(
-                MPRIS_OBJECT_PATH,
-                iface,
-                self._on_method_call,
-                self._on_get_property,
-                self._on_set_property,
-            )
+            try:
+                reg_id = self._connection.register_object(
+                    MPRIS_OBJECT_PATH,
+                    iface,
+                    self._on_method_call,
+                    self._on_get_property,
+                    self._on_set_property,
+                )
+            except GLib.Error as exc:
+                logger.debug("MPRIS2 interface %s already exported or unavailable: %s", iface.name, exc)
+                continue
             if reg_id:
                 self._registration_ids.append(reg_id)
 

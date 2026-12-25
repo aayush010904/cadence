@@ -28,8 +28,8 @@ from cadence.ui.errors import friendly_error_message
 from cadence.ui.player_bar import format_duration
 from cadence.ui.queue_lyrics_pane import QueueLyricsPane, _create_blurred_texture
 
-_HERO_ART_WIDE = 380
-_HERO_ART_COMPACT = 230
+_HERO_ART_WIDE = 340
+_HERO_ART_COMPACT = 220
 
 
 class NowPlayingView(Gtk.Overlay):
@@ -45,6 +45,8 @@ class NowPlayingView(Gtk.Overlay):
         settings: Gio.Settings | None,
         on_collapse: Callable[[], None],
         on_toggle_fullscreen: Callable[[], None] | None = None,
+        on_open_artist_ref: Callable[[str, str | None], None] | None = None,
+        on_open_album_ref: Callable[[str, str | None, list[str] | None, str | None], None] | None = None,
         ytm_client: YTMClient | None = None,
         storage: Storage | None = None,
         stream_resolver: StreamResolver | None = None,
@@ -61,6 +63,8 @@ class NowPlayingView(Gtk.Overlay):
         self._settings = settings
         self._on_collapse = on_collapse
         self._on_toggle_fullscreen = on_toggle_fullscreen
+        self._on_open_artist_ref = on_open_artist_ref
+        self._on_open_album_ref = on_open_album_ref
         self._ytm_client = ytm_client
         self._storage = storage
         self._stream_resolver = stream_resolver
@@ -70,9 +74,11 @@ class NowPlayingView(Gtk.Overlay):
         self._seek_debounce_id: int | None = None
         self._pending_seek_target: float = 0.0
         self._current_thumb_url: str | None = None
+        self._current_track: Track | None = None
         self._syncing_controls = False
         self._last_nonzero_vol: float = max(0.25, self._player.volume)
         self._is_compact = False
+        self._scale_factor = 1.0
         self._hero_art_size = _HERO_ART_WIDE
 
         self._build_ui()
@@ -148,33 +154,39 @@ class NowPlayingView(Gtk.Overlay):
 
         fg_toolbar.add_top_bar(header)
 
-        # --- Left Column: Flush 380px Apple Music Player Stage ---
-        self._left_scroll = Gtk.ScrolledWindow()
-        self._left_scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
-        self._left_scroll.set_propagate_natural_height(False)
-        self._left_scroll.set_propagate_natural_width(False)
-        self._left_scroll.set_hexpand(True)
-        self._left_scroll.set_vexpand(True)
+        # --- Left Column: Compact Aspect-Preserving Player Stage (scales art smoothly without cropping) ---
+        self._left_stage = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self._left_stage.set_hexpand(True)
+        self._left_stage.set_vexpand(True)
 
-        left_clamp = Adw.Clamp()
-        left_clamp.set_maximum_size(380)
-        left_clamp.set_valign(Gtk.Align.CENTER)
-        left_clamp.set_margin_top(12)
-        left_clamp.set_margin_bottom(24)
-        left_clamp.set_margin_start(32)
-        left_clamp.set_margin_end(24)
+        self._left_clamp = Adw.Clamp()
+        self._left_clamp.set_maximum_size(390)
+        self._left_clamp.set_tightening_threshold(280)
+        self._left_clamp.set_valign(Gtk.Align.FILL)
+        self._left_clamp.set_vexpand(True)
+        self._left_clamp.set_margin_top(10)
+        self._left_clamp.set_margin_bottom(16)
+        self._left_clamp.set_margin_start(28)
+        self._left_clamp.set_margin_end(20)
 
-        left_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
-        left_box.set_valign(Gtk.Align.CENTER)
+        left_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=11)
+        left_box.set_valign(Gtk.Align.FILL)
         left_box.set_halign(Gtk.Align.FILL)
+        left_box.set_vexpand(True)
 
-        # Hero Cover Art
+        # Aspect-preserving Hero Cover Art: shrinks/grows dynamically on resize, NEVER crops!
+        self._art_aspect = Gtk.AspectFrame(
+            xalign=0.5, yalign=0.5, ratio=1.0, obey_child=False
+        )
+        self._art_aspect.set_hexpand(True)
+        self._art_aspect.set_vexpand(True)
+        self._art_aspect.set_size_request(140, 140)
+
         self._art_frame = Gtk.Box()
-        self._art_frame.set_size_request(_HERO_ART_WIDE, _HERO_ART_WIDE)
-        self._art_frame.set_halign(Gtk.Align.CENTER)
-        self._art_frame.set_valign(Gtk.Align.CENTER)
-        self._art_frame.set_hexpand(False)
-        self._art_frame.set_vexpand(False)
+        self._art_frame.set_halign(Gtk.Align.FILL)
+        self._art_frame.set_valign(Gtk.Align.FILL)
+        self._art_frame.set_hexpand(True)
+        self._art_frame.set_vexpand(True)
         self._art_frame.add_css_class("cadence-hero-art")
         self._art_frame.set_overflow(Gtk.Overflow.HIDDEN)
 
@@ -182,40 +194,69 @@ class NowPlayingView(Gtk.Overlay):
         self._art_stack.set_hexpand(True)
         self._art_stack.set_vexpand(True)
         placeholder = Gtk.Image.new_from_icon_name("audio-x-generic-symbolic")
-        placeholder.set_pixel_size(84)
+        placeholder.set_pixel_size(72)
         placeholder.add_css_class("dimmed")
         self._art_stack.add_named(placeholder, "placeholder")
 
         self._art_picture = Gtk.Picture()
-        self._art_picture.set_content_fit(Gtk.ContentFit.COVER)
+        self._art_picture.set_content_fit(Gtk.ContentFit.CONTAIN)
         self._art_picture.set_can_shrink(True)
         self._art_picture.set_hexpand(True)
         self._art_picture.set_vexpand(True)
         self._art_stack.add_named(self._art_picture, "image")
         self._art_stack.set_visible_child_name("placeholder")
         self._art_frame.append(self._art_stack)
-        left_box.append(self._art_frame)
+        self._art_aspect.set_child(self._art_frame)
+        left_box.append(self._art_aspect)
 
-        # Metrolist-style Metadata Row: Title + Artist on left, Like / Add to Playlist / Download on right
+        # Compact Metadata Row: Title + plain clickable Artist • Album text on left, compact actions on right
         meta_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         meta_row.set_valign(Gtk.Align.CENTER)
 
-        meta_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        meta_text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         meta_text.set_hexpand(True)
 
         self._title_label = Gtk.Label(label="Nothing Playing")
         self._title_label.add_css_class("title-2")
         self._title_label.set_xalign(0.0)
         self._title_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self._title_label.set_max_width_chars(24)
+        self._title_label.set_max_width_chars(26)
         meta_text.append(self._title_label)
 
+        sub_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        sub_row.set_halign(Gtk.Align.START)
+
+        self._artist_chip = Gtk.Button()
+        self._artist_chip.add_css_class("flat")
+        self._artist_chip.add_css_class("cadence-np-inline-link")
+        self._artist_chip.set_tooltip_text("View Artist")
         self._artist_label = Gtk.Label(label="")
-        self._artist_label.add_css_class("dimmed")
         self._artist_label.set_xalign(0.0)
         self._artist_label.set_ellipsize(Pango.EllipsizeMode.END)
-        self._artist_label.set_max_width_chars(30)
-        meta_text.append(self._artist_label)
+        self._artist_label.set_max_width_chars(20)
+        self._artist_chip.set_child(self._artist_label)
+        self._artist_chip.connect("clicked", self._on_artist_chip_clicked)
+        self._artist_chip.set_visible(False)
+        sub_row.append(self._artist_chip)
+
+        self._sub_sep = Gtk.Label(label="•")
+        self._sub_sep.add_css_class("dimmed")
+        self._sub_sep.set_visible(False)
+        sub_row.append(self._sub_sep)
+
+        self._album_chip = Gtk.Button()
+        self._album_chip.add_css_class("flat")
+        self._album_chip.add_css_class("cadence-np-inline-link")
+        self._album_chip.set_tooltip_text("View Album")
+        self._album_label = Gtk.Label(label="")
+        self._album_label.set_xalign(0.0)
+        self._album_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self._album_label.set_max_width_chars(20)
+        self._album_chip.set_child(self._album_label)
+        self._album_chip.connect("clicked", self._on_album_chip_clicked)
+        self._album_chip.set_visible(False)
+        sub_row.append(self._album_chip)
+        meta_text.append(sub_row)
 
         meta_row.append(meta_text)
 
@@ -361,8 +402,8 @@ class NowPlayingView(Gtk.Overlay):
         vol_row.append(vol_high)
         left_box.append(vol_row)
 
-        left_clamp.set_child(left_box)
-        self._left_scroll.set_child(left_clamp)
+        self._left_clamp.set_child(left_box)
+        self._left_stage.append(self._left_clamp)
 
         # --- Right Column: Seamless Apple Music-inspired Lyrics & Up Next ---
         self._right_wrap = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -381,6 +422,8 @@ class NowPlayingView(Gtk.Overlay):
             artwork_cache=self._artwork_cache,
             worker_pool=self._worker_pool,
             settings=self._settings,
+            on_open_artist_ref=self._open_artist_from_now_playing,
+            on_open_album_ref=self._open_album_from_now_playing,
             on_toast=self._on_toast,
             embedded=True,
         )
@@ -399,10 +442,10 @@ class NowPlayingView(Gtk.Overlay):
         self._paned.set_wide_handle(True)
         self._paned.set_resize_start_child(True)
         self._paned.set_resize_end_child(True)
-        self._paned.set_shrink_start_child(False)
-        self._paned.set_shrink_end_child(False)
-        self._paned.set_position(560)
-        self._paned.set_start_child(self._left_scroll)
+        self._paned.set_shrink_start_child(True)
+        self._paned.set_shrink_end_child(True)
+        self._paned.set_position(460)
+        self._paned.set_start_child(self._left_stage)
         self._paned.set_end_child(self._right_wrap)
 
         self._layout_stack.add_named(self._paned, "wide")
@@ -413,6 +456,46 @@ class NowPlayingView(Gtk.Overlay):
         self.add_overlay(fg_toolbar)
         self.set_clip_overlay(fg_toolbar, True)
 
+    def _open_artist_from_now_playing(self, name: str, channel_id: str | None) -> None:
+        self._on_collapse()
+        if self._on_open_artist_ref is not None:
+            self._on_open_artist_ref(name, channel_id)
+
+    def _open_album_from_now_playing(
+        self,
+        title: str,
+        album_id: str | None,
+        artists: list[str] | None,
+        thumb: str | None,
+    ) -> None:
+        self._on_collapse()
+        if self._on_open_album_ref is not None:
+            self._on_open_album_ref(title, album_id, artists, thumb)
+
+    def _on_artist_chip_clicked(self, btn: Gtk.Button) -> None:
+        track = self._current_track
+        if track is None or self._on_open_artist_ref is None:
+            return
+        pairs = track.artist_pairs
+        if not pairs:
+            return
+        from cadence.ui.views.detail import present_artist_chooser
+
+        present_artist_chooser(btn, pairs, self._open_artist_from_now_playing)
+
+    def _on_album_chip_clicked(self, _btn: Gtk.Button) -> None:
+        track = self._current_track
+        if track is None or not track.album or self._on_open_album_ref is None:
+            return
+        self._open_album_from_now_playing(
+            track.album, track.album_id, list(track.artists), track.thumbnail_url
+        )
+
+    def set_scale(self, scale_factor: float) -> None:
+        """Dynamically adjust maximum player stage clamp width when UI scale changes."""
+        self._scale_factor = max(0.85, min(1.3, float(scale_factor)))
+        self._left_clamp.set_maximum_size(int(round(390 * self._scale_factor)))
+
     def set_compact(self, compact: bool) -> None:
         """Switch between wide two-column layout and compact single-column ViewStack."""
         if compact == self._is_compact:
@@ -422,22 +505,22 @@ class NowPlayingView(Gtk.Overlay):
             self._paned.set_start_child(None)
             self._paned.set_end_child(None)
             self._compact_stack.add_titled_with_icon(
-                self._left_scroll, "player", "Player", "media-playback-start-symbolic"
+                self._left_stage, "player", "Player", "media-playback-start-symbolic"
             )
             self._compact_stack.add_titled_with_icon(
                 self._right_wrap, "pane", "Lyrics & Queue", "format-justify-left-symbolic"
             )
-            self._hero_art_size = _HERO_ART_COMPACT
-            self._art_frame.set_size_request(_HERO_ART_COMPACT, _HERO_ART_COMPACT)
+            self._left_clamp.set_margin_start(16)
+            self._left_clamp.set_margin_end(16)
             self._header_title_stack.set_visible_child_name("switcher")
             self._layout_stack.set_visible_child_name("compact")
         else:
-            self._compact_stack.remove(self._left_scroll)
+            self._compact_stack.remove(self._left_stage)
             self._compact_stack.remove(self._right_wrap)
-            self._paned.set_start_child(self._left_scroll)
+            self._paned.set_start_child(self._left_stage)
             self._paned.set_end_child(self._right_wrap)
-            self._hero_art_size = _HERO_ART_WIDE
-            self._art_frame.set_size_request(_HERO_ART_WIDE, _HERO_ART_WIDE)
+            self._left_clamp.set_margin_start(28)
+            self._left_clamp.set_margin_end(20)
             self._header_title_stack.set_visible_child_name("title")
             self._layout_stack.set_visible_child_name("wide")
 
@@ -461,6 +544,7 @@ class NowPlayingView(Gtk.Overlay):
 
     def _connect_signals(self) -> None:
         self._player.connect("track-changed", self._on_track_changed)
+        self._player.connect("track-liked-changed", self._on_track_liked_changed)
         self._player.connect("state-changed", self._on_state_changed)
         self._player.connect("position-updated", self._on_position_updated)
         self._player.connect("duration-changed", self._on_duration_changed)
@@ -471,6 +555,15 @@ class NowPlayingView(Gtk.Overlay):
                 "changed::blurred-backdrop",
                 lambda *_: self._refresh_backdrop(),
             )
+
+    def _on_track_liked_changed(self, _player: Any, video_id: str, liked: bool) -> None:
+        if self._current_track is not None and self._current_track.video_id == video_id:
+            self._syncing_controls = True
+            try:
+                self._like_btn.set_active(liked)
+                self._apply_like_style(liked)
+            finally:
+                self._syncing_controls = False
 
     def _sync_initial_state(self) -> None:
         self._update_track_display(self._player.current_track)
@@ -542,6 +635,7 @@ class NowPlayingView(Gtk.Overlay):
         rating = "LIKE" if liked else "INDIFFERENT"
         track.is_liked = liked
         self._apply_like_style(liked)
+        self._player.notify_track_liked(track.video_id, liked)
 
         self._worker_pool.submit(
             self._ytm_client.rate_song,
@@ -649,10 +743,14 @@ class NowPlayingView(Gtk.Overlay):
         self._update_track_display(track)
 
     def _update_track_display(self, track: Track | None) -> None:
+        self._current_track = track
         if track is None:
             self._header_title.set_subtitle("")
             self._title_label.set_text("Nothing Playing")
             self._artist_label.set_text("")
+            self._artist_chip.set_visible(False)
+            self._sub_sep.set_visible(False)
+            self._album_chip.set_visible(False)
             self._current_thumb_url = None
             self._art_stack.set_visible_child_name("placeholder")
             self._backdrop_picture.set_paintable(None)
@@ -676,10 +774,16 @@ class NowPlayingView(Gtk.Overlay):
 
         self._header_title.set_subtitle("")
         self._title_label.set_text(track.title or "Unknown Title")
-        subtitle = track.artist_display
+        self._artist_label.set_text(track.artist_display)
+        has_artist = bool(track.artists)
+        self._artist_chip.set_visible(has_artist)
         if track.album:
-            subtitle = f"{subtitle} — {track.album}"
-        self._artist_label.set_text(subtitle)
+            self._album_label.set_text(track.album)
+            self._sub_sep.set_visible(has_artist)
+            self._album_chip.set_visible(True)
+        else:
+            self._sub_sep.set_visible(False)
+            self._album_chip.set_visible(False)
 
         if track.duration_sec > 0:
             self._seek_adj.set_upper(max(1.0, float(track.duration_sec)))
@@ -706,9 +810,14 @@ class NowPlayingView(Gtk.Overlay):
         )
 
     def _apply_artwork(self, path: Path, url: str) -> None:
-        tex = ArtworkCache.load_scaled_texture(path, _HERO_ART_WIDE)
-        if tex is not None:
-            self._art_picture.set_paintable(tex)
+        loaded = ArtworkCache.load_aspect_paintable(
+            path, max_pixel_size=900, logical_size=220
+        )
+        if loaded is not None:
+            paintable, aspect = loaded
+            # Clamp extreme aspect ratios slightly while keeping full image uncropped
+            self._art_aspect.set_ratio(max(0.65, min(1.85, aspect)))
+            self._art_picture.set_paintable(paintable)
             self._art_stack.set_visible_child_name("image")
 
         use_blur = True

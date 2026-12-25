@@ -1,6 +1,35 @@
+# Python & virtual environments
 .venv/
-build/
+venv/
 __pycache__/
-*.pyc
-.pytest_cache/
+*.py[cod]
 *.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+
+# Meson, GResources & Flatpak builds
+build/
+build-flatpak/
+.flatpak-builder/
+repo/
+*.gresource
+gschemas.compiled
+
+# Local promotional / social media outputs
+brag-output/
+assets/social/
+
+# Editor, OS & local secrets
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+.env
+.env.*

@@ -1,4 +1,21 @@
-/* Cadence — Native GNOME / Libadwaita Stylesheet */
+/* Cadence — Minimal Adaptive GNOME / Libadwaita + YouTube Music Stylesheet */
+
+/* Hide intrusive scrollbars while preserving wheel, touchpad, and button scrolling */
+scrolledwindow > scrollbar {
+  opacity: 0;
+  min-width: 0;
+  min-height: 0;
+}
+
+scrolledwindow > scrollbar > range > trough,
+scrolledwindow > scrollbar > range > trough > slider {
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background-color: transparent;
+}
 
 /* Seamless draggable paned splitters */
 paned > separator {
@@ -9,11 +26,26 @@ paned > separator {
   box-shadow: none;
 }
 
-/* Native top header bar */
+/* Minimal top header bar */
 .cadence-frosted-header {
   background-color: transparent;
-  border: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--window-fg-color) 7%, transparent);
   box-shadow: none;
+}
+
+.cadence-header-search {
+  border-radius: 9999px;
+  min-height: 34px;
+  padding: 0 12px;
+  background-color: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 9%, transparent);
+  box-shadow: none;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cadence-header-search:focus-within {
+  background-color: color-mix(in srgb, var(--window-fg-color) 10%, transparent);
+  border-color: var(--accent-bg-color);
 }
 
 /* Profile button & status indicator */
@@ -30,10 +62,10 @@ paned > separator {
   background-color: var(--success-color, var(--accent-bg-color));
 }
 
-/* Tonal surfaces for left sidebar & right queue/lyrics pane */
+/* Flat tonal left sidebar & slide-over right drawer */
 .cadence-sidebar {
   background-color: var(--sidebar-bg-color, color-mix(in srgb, var(--window-bg-color) 96%, var(--window-fg-color) 4%));
-  border: none;
+  border-right: 1px solid color-mix(in srgb, var(--window-fg-color) 7%, transparent);
 }
 
 .cadence-sidebar .navigation-sidebar {
@@ -44,27 +76,61 @@ paned > separator {
 .cadence-sidebar .navigation-sidebar > row {
   border-radius: 10px;
   margin-bottom: 2px;
-  transition: background-color 160ms ease;
+  transition: background-color 140ms ease;
 }
 
 .cadence-side-pane {
-  background-color: var(--view-bg-color, color-mix(in srgb, var(--window-bg-color) 96%, var(--window-fg-color) 4%));
-  border: none;
+  background-color: var(--sidebar-bg-color, color-mix(in srgb, var(--window-bg-color) 96%, var(--window-fg-color) 4%));
+  border-left: 1px solid color-mix(in srgb, var(--window-fg-color) 7%, transparent);
 }
 
-/* Native GNOME bottom player bar */
+/* Minimal persistent bottom player bar */
 .cadence-player-bar {
   margin: 0;
-  padding: 8px 16px;
-  min-height: 60px;
+  padding: 6px 14px;
+  min-height: 58px;
   background-color: color-mix(in srgb, var(--headerbar-bg-color, var(--window-bg-color)) 96%, var(--window-fg-color) 4%);
-  border-top: 1px solid color-mix(in srgb, var(--window-fg-color) 10%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--window-fg-color) 9%, transparent);
   transition: background-color 180ms ease;
 }
 
 .cadence-player-info-btn {
-  padding: 4px 8px;
-  border-radius: 10px;
+  padding: 2px 4px;
+  border-radius: 8px;
+}
+
+.cadence-inline-link {
+  padding: 0 2px;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  font-weight: 500;
+  color: color-mix(in srgb, var(--window-fg-color) 70%, transparent);
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.cadence-inline-link:hover {
+  color: var(--window-fg-color);
+  text-decoration: underline;
+  background-color: color-mix(in srgb, var(--window-fg-color) 6%, transparent);
+}
+
+.cadence-title-link {
+  padding: 0 2px;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--window-fg-color);
+  transition: opacity 120ms ease;
+}
+
+.cadence-title-link:hover {
+  opacity: 0.85;
+  text-decoration: underline;
 }
 
 .cadence-compact-scale {
@@ -81,7 +147,12 @@ paned > separator {
   border-radius: 8px;
 }
 
-/* Pill search bar & filter chips */
+.cover-art-circle {
+  border-radius: 9999px;
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--window-fg-color) 12%, transparent);
+}
+
+/* Mood / Filter pill chips */
 .cadence-search-entry {
   border-radius: 9999px;
   min-height: 40px;
@@ -97,16 +168,40 @@ paned > separator {
 }
 
 .cadence-filter-chip {
-  border: none;
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 10%, transparent);
   box-shadow: none;
-  background-color: color-mix(in srgb, var(--card-bg-color) 88%, transparent);
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--window-fg-color) 6%, transparent);
   padding: 4px 14px;
-  transition: background-color 160ms ease, color 160ms ease;
+  min-height: 30px;
+  font-weight: 500;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.cadence-filter-chip:hover {
+  background-color: color-mix(in srgb, var(--window-fg-color) 12%, transparent);
 }
 
 .cadence-filter-chip:checked {
-  background-color: var(--accent-bg-color);
-  color: var(--accent-fg-color);
+  background-color: var(--window-fg-color);
+  color: var(--window-bg-color);
+  border-color: transparent;
+}
+
+/* Quick Picks compact song tiles */
+.cadence-quick-pick {
+  border-radius: 10px;
+  padding: 6px 8px;
+  background-color: transparent;
+  transition: background-color 140ms ease;
+}
+
+.cadence-quick-pick:hover {
+  background-color: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
+}
+
+.cadence-quick-pick.playing-active {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 14%, transparent);
 }
 
 /* Borderless track lists */
@@ -119,17 +214,165 @@ paned > separator {
 .cadence-track-list > row {
   background-color: transparent;
   border: none;
-  border-radius: 12px;
+  border-radius: 10px;
   margin-bottom: 2px;
   padding: 4px 6px;
-  transition: background-color 160ms ease;
+  transition: background-color 140ms ease;
 }
 
 .cadence-track-list > row:hover {
   background-color: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
 }
 
-/* Apple Music-inspired seamless Now Playing view */
+.cadence-track-list > row.playing-active {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 12%, transparent);
+}
+
+/* Artist Hero Card (image left, details right — never crops face) */
+.cadence-artist-card {
+  border-radius: 18px;
+  padding: 22px 24px;
+  background-image: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent-bg-color) 18%, transparent) 0%,
+    color-mix(in srgb, var(--window-fg-color) 5%, transparent) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 7%, transparent);
+}
+
+.cadence-artist-hero-title {
+  font-size: 26pt;
+  font-weight: 800;
+  color: var(--window-fg-color);
+}
+
+.cadence-artist-hero-sub {
+  color: color-mix(in srgb, var(--window-fg-color) 74%, transparent);
+}
+
+.cadence-ytm-pill-primary {
+  border-radius: 9999px;
+  padding: 6px 18px;
+  min-height: 34px;
+  font-weight: 700;
+  background-color: var(--window-fg-color);
+  color: var(--window-bg-color);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+
+.cadence-ytm-pill-primary:hover {
+  opacity: 0.90;
+  transform: scale(1.02);
+}
+
+.cadence-ytm-pill-tonal {
+  border-radius: 9999px;
+  padding: 6px 16px;
+  min-height: 34px;
+  font-weight: 600;
+  background-color: color-mix(in srgb, var(--window-fg-color) 11%, transparent);
+  color: var(--window-fg-color);
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 12%, transparent);
+  transition: background-color 140ms ease;
+}
+
+.cadence-ytm-pill-tonal:hover {
+  background-color: color-mix(in srgb, var(--window-fg-color) 18%, transparent);
+}
+
+.cadence-ytm-pill-outline {
+  border-radius: 9999px;
+  padding: 6px 16px;
+  min-height: 34px;
+  font-weight: 600;
+  background-color: transparent;
+  color: var(--window-fg-color);
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 24%, transparent);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.cadence-ytm-pill-sm {
+  border-radius: 9999px;
+  padding: 3px 14px;
+  min-height: 26px;
+  font-size: 9.5pt;
+  font-weight: 600;
+  background-color: transparent;
+  color: var(--window-fg-color);
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 22%, transparent);
+  transition: background-color 140ms ease;
+}
+
+.cadence-ytm-pill-sm:hover {
+  background-color: color-mix(in srgb, var(--window-fg-color) 10%, transparent);
+}
+
+.cadence-ytm-pill-outline:hover {
+  background-color: color-mix(in srgb, var(--window-fg-color) 10%, transparent);
+}
+
+.cadence-ytm-pill-outline.subscribed {
+  background-color: color-mix(in srgb, var(--accent-bg-color) 18%, transparent);
+  border-color: var(--accent-bg-color);
+  color: var(--window-fg-color);
+}
+
+/* YouTube Music Mobile-Inspired Album Hero */
+.cadence-album-hero {
+  border-radius: 18px;
+  padding: 28px 24px 22px 24px;
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-bg-color) 20%, transparent) 0%,
+    color-mix(in srgb, var(--window-fg-color) 4%, transparent) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 7%, transparent);
+}
+
+.cadence-entity-chip {
+  border-radius: 9999px;
+  padding: 4px 12px;
+  min-height: 28px;
+  background-color: color-mix(in srgb, var(--window-fg-color) 10%, transparent);
+  color: var(--window-fg-color);
+  font-weight: 600;
+  transition: background-color 140ms ease;
+}
+
+.cadence-entity-chip:hover {
+  background-color: color-mix(in srgb, var(--window-fg-color) 18%, transparent);
+}
+
+.cadence-ytm-circle-action {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 9999px;
+  background-color: color-mix(in srgb, var(--window-fg-color) 10%, transparent);
+  color: var(--window-fg-color);
+  transition: background-color 140ms ease, transform 140ms ease;
+}
+
+.cadence-ytm-circle-action:hover {
+  background-color: color-mix(in srgb, var(--window-fg-color) 18%, transparent);
+  transform: scale(1.04);
+}
+
+.cadence-ytm-play-circle {
+  min-width: 56px;
+  min-height: 56px;
+  border-radius: 9999px;
+  background-color: var(--window-fg-color);
+  color: var(--window-bg-color);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.cadence-ytm-play-circle:hover {
+  transform: scale(1.06);
+  opacity: 0.94;
+}
+
+/* Immersive Now Playing view */
 .cadence-now-playing {
   background-color: #101014;
 }
@@ -141,8 +384,8 @@ paned > separator {
 .cadence-np-scrim {
   background-image: linear-gradient(
     160deg,
-    rgba(16, 14, 18, 0.34),
-    rgba(10, 10, 14, 0.56)
+    rgba(16, 14, 18, 0.42),
+    rgba(10, 10, 14, 0.68)
   );
   color: #ffffff;
   transition: background-color 280ms ease;
@@ -157,13 +400,31 @@ paned > separator {
   color: rgba(255, 255, 255, 0.92);
 }
 
+.cadence-np-inline-link {
+  padding: 0 2px;
+  min-height: 0;
+  min-width: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.78);
+  transition: color 120ms ease;
+}
+
+.cadence-np-inline-link:hover {
+  color: #ffffff;
+  text-decoration: underline;
+  background-color: rgba(255, 255, 255, 0.08);
+}
+
 .cadence-np-circle-btn {
   min-width: 34px;
   min-height: 34px;
   border-radius: 9999px;
   background-color: rgba(255, 255, 255, 0.14);
   color: #ffffff;
-  transition: background-color 160ms ease;
+  transition: background-color 140ms ease;
 }
 
 .cadence-np-circle-btn:hover {
@@ -171,27 +432,27 @@ paned > separator {
 }
 
 .cadence-hero-art {
-  border-radius: 16px;
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.42);
+  border-radius: 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.44);
 }
 
 .cadence-metrolist-play-btn,
 .cadence-np-play-pill {
-  min-width: 72px;
-  min-height: 44px;
+  min-width: 48px;
+  min-height: 48px;
   border-radius: 9999px;
   background-color: #ffffff;
   color: #141418;
-  transition: border-radius 180ms ease, transform 150ms ease, background-color 150ms ease;
+  transition: transform 140ms ease, background-color 140ms ease;
 }
 
 .cadence-metrolist-play-btn.playing {
-  border-radius: 22px;
+  border-radius: 9999px;
 }
 
 .cadence-metrolist-play-btn:hover,
 .cadence-np-play-pill:hover {
-  transform: scale(1.04);
+  transform: scale(1.05);
   background-color: rgba(255, 255, 255, 0.92);
 }
 
@@ -213,9 +474,9 @@ paned > separator {
 }
 
 .cadence-now-playing .cadence-metrolist-slider slider {
-  min-width: 16px;
-  min-height: 16px;
-  margin: -6px;
+  min-width: 14px;
+  min-height: 14px;
+  margin: -5px;
   border-radius: 9999px;
   background-color: #ffffff;
 }
@@ -236,7 +497,7 @@ paned > separator {
   background-color: transparent;
   color: rgba(255, 255, 255, 0.78);
   font-weight: 600;
-  transition: background-color 160ms ease, color 160ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .cadence-pill-switcher > button:hover {
@@ -245,8 +506,8 @@ paned > separator {
 }
 
 .cadence-pill-switcher > button:checked {
-  background-color: rgba(255, 255, 255, 0.28);
-  color: #ffffff;
+  background-color: #ffffff;
+  color: #141418;
 }
 
 .cadence-np-panel {
@@ -268,19 +529,19 @@ paned > separator {
 }
 
 .cadence-pane-embedded .lyric-line {
-  font-size: 23pt;
-  font-weight: 800;
-  line-height: 1.32;
+  font-size: 21pt;
+  font-weight: 700;
+  line-height: 1.34;
   padding: 10px 14px;
   border-radius: 12px;
   color: #ffffff;
-  transition: opacity 220ms ease, filter 220ms ease, color 180ms ease, background-color 180ms ease;
+  transition: opacity 200ms ease, color 160ms ease, background-color 160ms ease;
 }
 
 .cadence-pane-embedded .lyric-line-active {
   color: #ffffff;
   opacity: 1.0;
-  filter: none;
+  font-weight: 800;
   background-color: transparent;
 }
 
@@ -289,24 +550,20 @@ paned > separator {
 }
 
 .cadence-pane-embedded .lyric-dist-1 {
-  filter: blur(0.6px);
-  opacity: 0.62;
+  opacity: 0.65;
 }
 
 .cadence-pane-embedded .lyric-dist-2 {
-  filter: blur(1.4px);
-  opacity: 0.42;
+  opacity: 0.45;
 }
 
 .cadence-pane-embedded .lyric-dist-far {
-  filter: blur(2.4px);
-  opacity: 0.26;
+  opacity: 0.28;
 }
 
 .cadence-pane-embedded .lyrics-user-scrolling .lyric-line,
 .cadence-pane-embedded .lyric-line:hover {
   opacity: 0.94;
-  filter: none;
 }
 
 .cadence-pane-embedded .lyric-line:hover {
@@ -314,20 +571,17 @@ paned > separator {
 }
 
 .cadence-pane-embedded .queue-row-near {
-  opacity: 0.72;
-  filter: blur(0.35px);
-  transition: opacity 180ms ease, filter 180ms ease;
+  opacity: 0.78;
+  transition: opacity 160ms ease;
 }
 
 .cadence-pane-embedded .queue-row-far {
-  opacity: 0.48;
-  filter: blur(0.85px);
-  transition: opacity 180ms ease, filter 180ms ease;
+  opacity: 0.56;
+  transition: opacity 160ms ease;
 }
 
 .cadence-pane-embedded .navigation-sidebar > row:hover {
   opacity: 1.0;
-  filter: none;
 }
 
 .cadence-pane-embedded scrolledwindow,
@@ -349,28 +603,29 @@ paned > separator {
 
 .oled-mode .cadence-sidebar,
 .oled-mode .cadence-side-pane {
-  background-color: #0a0a0e;
-  border: none;
+  background-color: #09090c;
+  border-color: rgba(255, 255, 255, 0.06);
 }
 
 .oled-mode .cadence-player-bar {
-  background-color: rgba(16, 16, 20, 0.96);
+  background-color: rgba(12, 12, 16, 0.98);
   border-top: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .oled-mode .cadence-frosted-header {
   background-color: transparent;
-  border: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
-.oled-mode .cadence-search-entry {
+.oled-mode .cadence-search-entry,
+.oled-mode .cadence-header-search {
   background-color: #141419;
 }
 
 .oled-mode .cadence-surface,
 .oled-mode .card,
 .oled-mode .cadence-card {
-  background-color: #101015;
+  background-color: #0e0e12;
   border: none;
 }
 
@@ -390,6 +645,21 @@ paned > separator {
 }
 
 /* Cards & Rounded Album Covers */
+.cadence-card-grid > flowboxchild {
+  background-color: transparent;
+  padding: 0;
+  margin: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.cadence-card-grid > flowboxchild:hover,
+.cadence-card-grid > flowboxchild:active,
+.cadence-card-grid > flowboxchild:selected {
+  background-color: transparent;
+  box-shadow: none;
+}
+
 .cadence-card,
 .album-card {
   border-radius: 12px;
@@ -397,11 +667,11 @@ paned > separator {
   background-color: transparent;
   border: none;
   box-shadow: none;
-  transition: background-color 160ms ease;
+  transition: background-color 140ms ease;
 }
 
 .album-card:hover {
-  background-color: color-mix(in srgb, var(--window-fg-color) 6%, transparent);
+  background-color: color-mix(in srgb, var(--window-fg-color) 7%, transparent);
 }
 
 .cover-art {
@@ -409,33 +679,40 @@ paned > separator {
   box-shadow: 0 4px 14px color-mix(in srgb, var(--window-fg-color) 12%, transparent);
 }
 
-/* Floating play button on album cards */
+/* Hover-only floating play button on album cards (never obscures artwork at rest) */
 .hover-play-btn {
   border-radius: 9999px;
-  min-width: 36px;
-  min-height: 36px;
-  background-color: var(--accent-bg-color);
-  color: var(--accent-fg-color);
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--window-fg-color) 24%, transparent);
-  transition: transform 150ms ease, opacity 150ms ease;
+  min-width: 38px;
+  min-height: 38px;
+  background-color: var(--window-fg-color);
+  color: var(--window-bg-color);
+  opacity: 0;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.34);
+  transition: transform 140ms ease, opacity 150ms ease;
+}
+
+.album-card:hover .hover-play-btn,
+.album-card.card-hovered .hover-play-btn,
+.hover-play-btn:focus {
+  opacity: 1;
 }
 
 .hover-play-btn:hover {
-  transform: scale(1.06);
+  transform: scale(1.07);
 }
 
 /* Synced & Plain Lyrics (no font-size reflow on active line) */
 .lyric-line {
-  font-size: 14pt;
+  font-size: 13.5pt;
   font-weight: 600;
-  line-height: 1.55;
+  line-height: 1.52;
   padding: 8px 12px;
   border-radius: 10px;
   transition: opacity 180ms ease, color 180ms ease, background-color 180ms ease;
 }
 
 .lyric-plain {
-  font-size: 13pt;
+  font-size: 12.5pt;
   font-weight: 500;
   line-height: 1.6;
 }

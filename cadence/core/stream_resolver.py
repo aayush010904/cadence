@@ -67,6 +67,15 @@ def _is_recoverable_auth_extract_error(exc: Exception) -> bool:
 
 
 @dataclass(slots=True)
+class _InFlightResolve:
+    """Coalesces concurrent stream resolutions for the same (video_id, quality)."""
+
+    event: threading.Event = field(default_factory=threading.Event)
+    result: ResolvedStream | None = None
+    error: Exception | None = None
+
+
+@dataclass(slots=True)
 class ResolvedStream:
     """Resolved local or remote audio stream metadata."""
 
@@ -197,6 +206,7 @@ class StreamResolver:
 
         self._cache_lock = threading.Lock()
         self._cache: dict[tuple[str, AudioQuality], ResolvedStream] = {}
+        self._in_flight: dict[tuple[str, AudioQuality], _InFlightResolve] = {}
         self._prefer_fallback_format: set[str] = set()
         self._auth_extract_cooldown_until: float = 0.0
         self._auth_cooldown_sec: float = 300.0
@@ -256,6 +266,7 @@ class StreamResolver:
         cookie_path: Path | None,
         *,
         use_fallback_format: bool = False,
+        download: bool = False,
     ) -> dict[str, Any]:
         fmt_map = FALLBACK_FORMAT_MAP if use_fallback_format else QUALITY_FORMAT_MAP
         opts: dict[str, Any] = {
@@ -265,8 +276,22 @@ class StreamResolver:
             "noprogress": True,
             "noplaylist": True,
             "extract_flat": False,
+            "cachedir": False,
+            "socket_timeout": 8,
+            "retries": 1,
+            "extractor_retries": 1,
             "logger": _SilentYDLLogger(),
         }
+        if not download:
+            opts["skip_download"] = True
+        if not use_fallback_format:
+            yt_args: dict[str, list[str]] = {
+                "skip": ["dash", "hls", "translated_subs"],
+            }
+            if cookie_path is None:
+                # android_vr avoids webpage fetch and JS signature solving (~200-400ms vs 3-5s)
+                yt_args["player_client"] = ["android_vr", "web"]
+            opts["extractor_args"] = {"youtube": yt_args}
         runtimes = _detect_js_runtimes()
         if runtimes:
             opts["js_runtimes"] = runtimes
@@ -301,6 +326,7 @@ class StreamResolver:
             quality,
             cookie_path,
             use_fallback_format=use_fallback_format,
+            download=download,
         )
         if extra_opts:
             ydl_opts.update(extra_opts)
@@ -391,6 +417,37 @@ class StreamResolver:
             self._auth_extract_cooldown_until = time.monotonic() + self._auth_cooldown_sec
         return result
 
+    def get_cached(
+        self,
+        video_id: str,
+        quality: AudioQuality = AudioQuality.BEST,
+    ) -> ResolvedStream | None:
+        """Fast synchronous (<1ms) lookup for local audio files or non-expired cached remote URIs."""
+        try:
+            clean_id = _validate_video_id(video_id)
+        except ValueError:
+            return None
+
+        local_path = self._storage.get_local_audio_path(clean_id)
+        if local_path is not None:
+            return ResolvedStream(
+                video_id=clean_id,
+                uri=local_path.resolve().as_uri(),
+                is_local=True,
+                codec=local_path.suffix.lstrip(".") or "opus",
+                bitrate=0,
+                expires_at=None,
+                http_headers={},
+            )
+
+        now = time.time()
+        cache_key = (clean_id, quality)
+        with self._cache_lock:
+            cached = self._cache.get(cache_key)
+            if cached is not None and (cached.expires_at is None or now < cached.expires_at):
+                return cached
+        return None
+
     def resolve(
         self,
         video_id: str,
@@ -414,44 +471,73 @@ class StreamResolver:
 
         now = time.time()
         cache_key = (clean_id, quality)
-        if not force_refresh:
-            with self._cache_lock:
+        in_flight_waiter: _InFlightResolve | None = None
+        own_flight: _InFlightResolve | None = None
+
+        with self._cache_lock:
+            if not force_refresh:
                 cached = self._cache.get(cache_key)
                 if cached is not None and (
                     cached.expires_at is None or now < cached.expires_at
                 ):
                     return cached
+                existing = self._in_flight.get(cache_key)
+                if existing is not None:
+                    in_flight_waiter = existing
+            if in_flight_waiter is None:
+                own_flight = _InFlightResolve()
+                self._in_flight[cache_key] = own_flight
 
-        with self._cache_lock:
-            use_fallback_format = clean_id in self._prefer_fallback_format
-            self._prefer_fallback_format.discard(clean_id)
+        if in_flight_waiter is not None:
+            in_flight_waiter.event.wait(timeout=15.0)
+            if in_flight_waiter.result is not None:
+                return in_flight_waiter.result
+            if in_flight_waiter.error is not None:
+                raise in_flight_waiter.error
 
-        url = f"https://music.youtube.com/watch?v={clean_id}"
-        info = self._extract_with_fallback(
-            clean_id,
-            url,
-            quality,
-            download=False,
-            force_refresh=force_refresh,
-            use_fallback_format=use_fallback_format,
-        )
+        try:
+            with self._cache_lock:
+                use_fallback_format = clean_id in self._prefer_fallback_format
+                self._prefer_fallback_format.discard(clean_id)
 
-        if not isinstance(info, dict):
-            raise RuntimeError(f"No playable audio stream found for {clean_id}")
+            url = f"https://music.youtube.com/watch?v={clean_id}"
+            info = self._extract_with_fallback(
+                clean_id,
+                url,
+                quality,
+                download=False,
+                force_refresh=force_refresh,
+                use_fallback_format=use_fallback_format,
+            )
 
-        stream_url, codec, bitrate, headers = _extract_stream_details(clean_id, info)
-        resolved = ResolvedStream(
-            video_id=clean_id,
-            uri=stream_url,
-            is_local=False,
-            codec=codec,
-            bitrate=bitrate,
-            expires_at=time.time() + self._ttl_sec,
-            http_headers=headers,
-        )
-        with self._cache_lock:
-            self._cache[cache_key] = resolved
-        return resolved
+            if not isinstance(info, dict):
+                raise RuntimeError(f"No playable audio stream found for {clean_id}")
+
+            stream_url, codec, bitrate, headers = _extract_stream_details(clean_id, info)
+            resolved = ResolvedStream(
+                video_id=clean_id,
+                uri=stream_url,
+                is_local=False,
+                codec=codec,
+                bitrate=bitrate,
+                expires_at=time.time() + self._ttl_sec,
+                http_headers=headers,
+            )
+            with self._cache_lock:
+                self._cache[cache_key] = resolved
+            if own_flight is not None:
+                own_flight.result = resolved
+            return resolved
+        except Exception as exc:
+            if own_flight is not None:
+                own_flight.error = exc
+            raise
+        finally:
+            if own_flight is not None:
+                with self._cache_lock:
+                    if self._in_flight.get(cache_key) is own_flight:
+                        del self._in_flight[cache_key]
+                own_flight.event.set()
 
     def invalidate(self, video_id: str) -> None:
         """Remove cached remote stream entries for video_id and prefer fallback format on next resolve."""

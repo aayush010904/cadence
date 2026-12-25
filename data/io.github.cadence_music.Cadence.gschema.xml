@@ -13,6 +13,29 @@
       <description>Selects system, light, dark, or OLED true-black theme mode.</description>
     </key>
 
+    <key name="ui-scale" type="s">
+      <choices>
+        <choice value="85"/>
+        <choice value="100"/>
+        <choice value="115"/>
+        <choice value="125"/>
+        <choice value="140"/>
+      </choices>
+      <default>'100'</default>
+      <summary>Interface scaling percentage</summary>
+      <description>Scales typography, artwork, and controls inside Cadence (85% to 140%).</description>
+    </key>
+
+    <key name="ui-density" type="s">
+      <choices>
+        <choice value="compact"/>
+        <choice value="default"/>
+      </choices>
+      <default>'default'</default>
+      <summary>Interface layout density</summary>
+      <description>Selects compact or default spacing for rows, cards, and navigation chrome.</description>
+    </key>
+
     <key name="dynamic-accent" type="b">
       <default>true</default>
       <summary>Dynamic artwork accent</summary>
