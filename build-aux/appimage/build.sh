@@ -34,7 +34,7 @@ pacman -Syu --noconfirm --needed \
   python-secretstorage
 
 pip install --break-system-packages --root-user-action=ignore --prefix=/usr \
-  ytmusicapi yt-dlp
+  ytmusicapi "yt-dlp[default]"
 
 echo "==> Installing Cadence into /usr..."
 meson setup "$WORK_DIR/build" "$SRC_DIR" --prefix=/usr
@@ -42,7 +42,8 @@ meson install -C "$WORK_DIR/build"
 
 echo "==> Bundling..."
 cd "$WORK_DIR"
-wget -q "https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/$QUICK_SHARUN_COMMIT/useful-tools/quick-sharun.sh"
+wget -q --tries=3 --waitretry=2 --retry-connrefused \
+  "https://raw.githubusercontent.com/pkgforge-dev/Anylinux-AppImages/$QUICK_SHARUN_COMMIT/useful-tools/quick-sharun.sh"
 echo "$QUICK_SHARUN_SHA256  quick-sharun.sh" | sha256sum -c -
 chmod +x quick-sharun.sh
 
