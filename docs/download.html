@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Download Cadence v0.1.0 — Native YouTube Music for Linux</title>
-  <meta name="description" content="Download Cadence v0.1.0 source archives, release notes, and Linux distro install commands for Fedora, Ubuntu, Arch, and openSUSE." />
+  <title>Download Cadence v0.1.1 — Native YouTube Music for Linux</title>
+  <meta name="description" content="Download Cadence v0.1.1 AppImage, Flatpak, source archives, release notes, and Linux distro install commands for Fedora, Ubuntu, Arch, and openSUSE." />
   <meta name="theme-color" content="#000000" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -47,31 +47,31 @@
   <main id="main">
     <section class="release-hero">
       <div class="container">
-        <h1>Cadence v0.1.0</h1>
-        <p class="release-subtitle">Official release archives and setup commands for Wayland and X11 Linux desktops.</p>
-        <p class="release-meta">Initial Release &nbsp;/&nbsp; Python 3.11+ &nbsp;/&nbsp; GTK4 + Libadwaita &nbsp;/&nbsp; GPL-3.0-or-later</p>
+        <h1>Cadence v0.1.1</h1>
+        <p class="release-subtitle">Pre-built AppImage and Flatpak packages, source archives, and setup commands for Wayland and X11 Linux desktops.</p>
+        <p class="release-meta">Latest Release &nbsp;/&nbsp; Python 3.11+ &nbsp;/&nbsp; GTK4 + Libadwaita &nbsp;/&nbsp; GPL-3.0-or-later</p>
 
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/aayush010904/cadence/releases/tag/v0.1.0">View release on GitHub</a>
+          <a class="btn btn-primary" href="https://github.com/aayush010904/cadence/releases/tag/v0.1.1">View release on GitHub</a>
           <a class="link-arrow" href="https://github.com/aayush010904/cadence">Browse source</a>
         </div>
 
         <div class="asset-grid">
-          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/latest">
-            <span class="asset-title">Latest GitHub Release</span>
-            <span class="asset-sub">releases/latest</span>
+          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/download/v0.1.1/Cadence-x86_64.AppImage">
+            <span class="asset-title">AppImage (x86_64)</span>
+            <span class="asset-sub">Cadence-x86_64.AppImage</span>
           </a>
-          <a class="asset-card" href="https://github.com/aayush010904/cadence/archive/refs/tags/v0.1.0.tar.gz">
-            <span class="asset-title">Source Archive (.tar.gz)</span>
-            <span class="asset-sub">cadence-0.1.0.tar.gz</span>
+          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/download/v0.1.1/Cadence-x86_64.flatpak">
+            <span class="asset-title">Flatpak Bundle (x86_64)</span>
+            <span class="asset-sub">Cadence-x86_64.flatpak</span>
           </a>
-          <a class="asset-card" href="https://github.com/aayush010904/cadence/archive/refs/tags/v0.1.0.zip">
-            <span class="asset-title">Source Archive (.zip)</span>
-            <span class="asset-sub">cadence-0.1.0.zip</span>
+          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/download/v0.1.1/SHA256SUMS">
+            <span class="asset-title">Checksums</span>
+            <span class="asset-sub">SHA256SUMS</span>
           </a>
         </div>
 
-        <p class="release-note">Pre-built binaries and Flathub are not published yet for v0.1.0. Install into your app menu with <code>./scripts/install-user.sh</code> (no root required) or build the local Flatpak below.</p>
+        <p class="release-note">Flathub is not published yet. Prefer installing from source? Run <code>./scripts/install-user.sh</code> (no root required) or follow the distro steps below.</p>
       </div>
     </section>
 
@@ -182,16 +182,16 @@ flatpak run io.github.cadence_music.Cadence</code></pre>
     <section class="band">
       <div class="container install-wrap">
         <div class="showcase-head">
-          <h2>What’s in v0.1.0</h2>
-          <p>First public release of Cadence.</p>
+          <h2>What’s in v0.1.1</h2>
+          <p>Performance, stream reliability, and pre-built Linux packages.</p>
         </div>
 
         <ul class="release-list">
-          <li><strong>Playback engine</strong>GStreamer playbin3 with quality presets, 2-track lookahead prefetch, gapless transitions, and HTTP 403 stream refresh.</li>
+          <li><strong>Pre-built packages</strong>Automated GitHub Actions builds for x86_64 AppImage and Flatpak bundles with SHA256 checksums.</li>
+          <li><strong>Stream reliability</strong>Updated yt-dlp with yt-dlp-ejs, pooled resolvers, disk player cache, and automatic HTTP 403/410/416 retry.</li>
+          <li><strong>Performance</strong>Fixed idle CPU spin on search focus, batched SQLite download lookups, and async LRU-cached artwork decoding.</li>
           <li><strong>Now Playing &amp; lyrics</strong>Full-bleed ambient artwork backdrop, uncropped HiDPI art, opt-in LRCLIB synced lyrics, and F11 fullscreen.</li>
-          <li><strong>Discovery &amp; library</strong>In-place mood filter pills, Quick Picks, horizontal shelves, and instant Artist and Album navigation.</li>
           <li><strong>Adaptive shell</strong>Dual OverlaySplitView drawers, Back/Forward history, 85–140% scale, Compact density, and Light / Dark / OLED themes.</li>
-          <li><strong>Desktop &amp; offline</strong>Pinned downloads, LRU auto-cache, MPRIS2 media keys, and XDG Background Portal playback.</li>
           <li><strong>Privacy</strong>Zero telemetry, libsecret keyring storage, 0700/0600 XDG permissions, and log secret redaction.</li>
         </ul>
 
