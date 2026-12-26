@@ -172,63 +172,167 @@
     </section>
 
     <section class="band band-alt" id="feedback">
-      <div class="container feedback-wrap">
+      <div class="container reviews-wrap">
         <div class="showcase-head">
-          <h2>Rate &amp; review Cadence.</h2>
-          <p>Share how Cadence runs on your desktop. Reviews open as a pre-filled GitHub Issue—no accounts beyond GitHub, and zero third-party trackers.</p>
+          <h2>Ratings &amp; reviews.</h2>
+          <p>Real community ratings synced from GitHub. Pick a star to share how Cadence runs on your Linux desktop.</p>
         </div>
 
-        <form class="feedback-card" data-feedback-form>
-          <div class="feedback-rating-row">
-            <span class="feedback-label" id="rating-label">Your rating</span>
-            <div class="star-rating" role="radiogroup" aria-labelledby="rating-label" data-star-group>
-              <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="1 out of 5 stars" data-star-value="1">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
-              </button>
-              <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="2 out of 5 stars" data-star-value="2">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
-              </button>
-              <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="3 out of 5 stars" data-star-value="3">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
-              </button>
-              <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="4 out of 5 stars" data-star-value="4">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
-              </button>
-              <button class="star-btn" type="button" role="radio" aria-checked="true" aria-label="5 out of 5 stars" data-star-value="5">
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
-              </button>
+        <div class="ratings-overview" data-ratings-overview>
+          <div class="ratings-score-col">
+            <div class="ratings-score-value" data-avg-score>—</div>
+            <div class="ratings-score-stars" data-avg-stars aria-label="Average rating"></div>
+            <p class="ratings-score-count" data-review-count>Loading community ratings…</p>
+            <div class="ratings-cta-row">
+              <button class="btn btn-primary btn-sm" type="button" data-open-review-dialog>Write a review</button>
+              <a class="link-arrow ratings-gh-link" href="https://github.com/aayush010904/cadence/issues">All on GitHub</a>
             </div>
-            <span class="star-summary" data-star-summary aria-live="polite">5 / 5</span>
           </div>
 
-          <div class="feedback-grid">
-            <label class="feedback-field">
-              <span class="feedback-label">Type</span>
-              <select class="feedback-input" name="kind">
-                <option value="Review">Review</option>
-                <option value="Bug report">Bug report</option>
-                <option value="Feature request">Feature request</option>
-              </select>
-            </label>
+          <div class="ratings-bars-col" role="list" aria-label="Rating breakdown" data-rating-bars>
+            <button class="rating-bar-row" type="button" role="listitem" data-bar-star="5" aria-label="Filter by 5 star reviews">
+              <span class="rating-bar-label">5</span>
+              <span class="rating-bar-track"><span class="rating-bar-fill" style="width: 0%"></span></span>
+              <span class="rating-bar-count">0</span>
+            </button>
+            <button class="rating-bar-row" type="button" role="listitem" data-bar-star="4" aria-label="Filter by 4 star reviews">
+              <span class="rating-bar-label">4</span>
+              <span class="rating-bar-track"><span class="rating-bar-fill" style="width: 0%"></span></span>
+              <span class="rating-bar-count">0</span>
+            </button>
+            <button class="rating-bar-row" type="button" role="listitem" data-bar-star="3" aria-label="Filter by 3 star reviews">
+              <span class="rating-bar-label">3</span>
+              <span class="rating-bar-track"><span class="rating-bar-fill" style="width: 0%"></span></span>
+              <span class="rating-bar-count">0</span>
+            </button>
+            <button class="rating-bar-row" type="button" role="listitem" data-bar-star="2" aria-label="Filter by 2 star reviews">
+              <span class="rating-bar-label">2</span>
+              <span class="rating-bar-track"><span class="rating-bar-fill" style="width: 0%"></span></span>
+              <span class="rating-bar-count">0</span>
+            </button>
+            <button class="rating-bar-row" type="button" role="listitem" data-bar-star="1" aria-label="Filter by 1 star reviews">
+              <span class="rating-bar-label">1</span>
+              <span class="rating-bar-track"><span class="rating-bar-fill" style="width: 0%"></span></span>
+              <span class="rating-bar-count">0</span>
+            </button>
+          </div>
+        </div>
 
-            <label class="feedback-field">
-              <span class="feedback-label">Setup (optional)</span>
-              <input class="feedback-input" type="text" name="setup" placeholder="e.g. Fedora 43, AppImage, GNOME" />
-            </label>
+        <div class="quick-rate-bar" data-quick-rate>
+          <div class="quick-rate-copy">
+            <strong>Rate Cadence v0.1.2</strong>
+            <span>Tap a star to open the review form</span>
+          </div>
+          <div class="star-rating" role="group" aria-label="Quick rate Cadence">
+            <button class="star-btn" type="button" aria-label="Rate 1 out of 5 stars" data-quick-star="1">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+            </button>
+            <button class="star-btn" type="button" aria-label="Rate 2 out of 5 stars" data-quick-star="2">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+            </button>
+            <button class="star-btn" type="button" aria-label="Rate 3 out of 5 stars" data-quick-star="3">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+            </button>
+            <button class="star-btn" type="button" aria-label="Rate 4 out of 5 stars" data-quick-star="4">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+            </button>
+            <button class="star-btn" type="button" aria-label="Rate 5 out of 5 stars" data-quick-star="5">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="reviews-toolbar" data-reviews-toolbar hidden>
+          <div class="segmented" role="group" aria-label="Filter reviews by rating">
+            <button class="seg-btn" type="button" data-filter-star="all" aria-pressed="true">All</button>
+            <button class="seg-btn" type="button" data-filter-star="5" aria-pressed="false">5 ★</button>
+            <button class="seg-btn" type="button" data-filter-star="4" aria-pressed="false">4 ★</button>
+            <button class="seg-btn" type="button" data-filter-star="3" aria-pressed="false">3 ★</button>
+            <button class="seg-btn" type="button" data-filter-star="2" aria-pressed="false">2 ★</button>
+            <button class="seg-btn" type="button" data-filter-star="1" aria-pressed="false">1 ★</button>
+          </div>
+        </div>
+
+        <div class="reviews-grid" data-reviews-grid aria-live="polite">
+          <div class="review-card review-skeleton" aria-hidden="true">
+            <div class="skeleton-bar skeleton-w-40"></div>
+            <div class="skeleton-bar skeleton-w-90"></div>
+            <div class="skeleton-bar skeleton-w-70"></div>
+          </div>
+          <div class="review-card review-skeleton" aria-hidden="true">
+            <div class="skeleton-bar skeleton-w-40"></div>
+            <div class="skeleton-bar skeleton-w-90"></div>
+            <div class="skeleton-bar skeleton-w-70"></div>
+          </div>
+        </div>
+
+        <dialog class="review-dialog" id="review-dialog" closedby="any" aria-labelledby="review-dialog-title">
+          <div class="review-dialog-head">
+            <div>
+              <h3 id="review-dialog-title">Review Cadence</h3>
+              <p class="review-dialog-sub">Opens a pre-filled GitHub Issue so your rating appears here automatically.</p>
+            </div>
+            <button class="icon-btn" type="button" data-close-review-dialog aria-label="Close review dialog">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 6 6 18M6 6l12 12" />
+              </svg>
+            </button>
           </div>
 
-          <label class="feedback-field">
-            <span class="feedback-label">Your review or feedback</span>
-            <textarea class="feedback-input feedback-textarea" name="review" rows="4" required
-              placeholder="What do you like, what felt rough, or what should we build next?"></textarea>
-          </label>
+          <form class="review-form" data-feedback-form novalidate>
+            <div class="feedback-rating-row">
+              <span class="feedback-label" id="rating-label">Your rating</span>
+              <div class="star-rating" role="radiogroup" aria-labelledby="rating-label" data-star-group>
+                <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="1 out of 5 stars" data-star-value="1">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+                </button>
+                <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="2 out of 5 stars" data-star-value="2">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+                </button>
+                <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="3 out of 5 stars" data-star-value="3">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+                </button>
+                <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="4 out of 5 stars" data-star-value="4">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+                </button>
+                <button class="star-btn" type="button" role="radio" aria-checked="true" aria-label="5 out of 5 stars" data-star-value="5">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+                </button>
+              </div>
+              <span class="star-summary" data-star-summary aria-live="polite">5 / 5</span>
+            </div>
 
-          <div class="feedback-actions">
-            <button class="btn btn-primary" type="submit">Submit on GitHub</button>
-            <a class="link-arrow" href="https://github.com/aayush010904/cadence/issues">Read all feedback</a>
-          </div>
-          <p class="feedback-status" data-feedback-status aria-live="polite"></p>
-        </form>
+            <div class="feedback-grid">
+              <div class="feedback-field">
+                <label class="feedback-label" for="feedback-kind">Type</label>
+                <select class="feedback-input" id="feedback-kind" name="kind">
+                  <option value="Review">Review</option>
+                  <option value="Bug report">Bug report</option>
+                  <option value="Feature request">Feature request</option>
+                </select>
+              </div>
+
+              <div class="feedback-field">
+                <label class="feedback-label" for="feedback-setup">Setup (optional)</label>
+                <input class="feedback-input" id="feedback-setup" type="text" name="setup" placeholder="e.g. Fedora 43, AppImage, GNOME" />
+              </div>
+            </div>
+
+            <div class="feedback-field">
+              <label class="feedback-label" for="feedback-review">Your review</label>
+              <textarea class="feedback-input feedback-textarea" id="feedback-review" name="review" rows="4" required minlength="10"
+                aria-invalid="false" data-error="feedback-review-error"
+                placeholder="What works well, what felt rough, or what should we improve next?"></textarea>
+              <p class="field-error" id="feedback-review-error">Please write at least 10 characters so your review is helpful.</p>
+            </div>
+
+            <div class="feedback-actions">
+              <button class="btn btn-primary" type="submit">Post on GitHub</button>
+              <button class="btn btn-surface" type="button" data-close-review-dialog>Cancel</button>
+            </div>
+            <p class="feedback-status" data-feedback-status aria-live="polite"></p>
+          </form>
+        </dialog>
       </div>
     </section>
 
