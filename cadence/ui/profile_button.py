@@ -328,10 +328,15 @@ class ProfileMenuButton(Gtk.MenuButton):
         )
 
     def _set_avatar_from_path(self, path: Path) -> None:
-        tex = ArtworkCache.load_scaled_texture(path, 88)
-        if tex is not None:
-            self._header_avatar.set_custom_image(tex)
-            self._pop_avatar.set_custom_image(tex)
+        expected_url = self._expected_avatar_url
+
+        def _apply(paintable: object) -> None:
+            if expected_url != self._expected_avatar_url or paintable is None:
+                return
+            self._header_avatar.set_custom_image(paintable)  # type: ignore[arg-type]
+            self._pop_avatar.set_custom_image(paintable)  # type: ignore[arg-type]
+
+        self._artwork_cache.load_crisp_paintable_async(path, 44, _apply, scale_factor=2)
 
     def _confirm_sign_out(self) -> None:
         alert = Adw.AlertDialog()

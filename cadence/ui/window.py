@@ -42,7 +42,6 @@ logger = logging.getLogger("cadence.ui.window")
 _NAV_BROWSE: list[tuple[str, str, str]] = [
     ("home", "Home", "go-home-symbolic"),
     ("explore", "Explore", "compass-symbolic"),
-    ("search", "Search", "system-search-symbolic"),
 ]
 
 _NAV_LIBRARY: list[tuple[str, str, str]] = [
@@ -54,7 +53,10 @@ _NAV_LIBRARY: list[tuple[str, str, str]] = [
     ("downloads", "Downloads", "folder-download-symbolic"),
 ]
 
-_TITLE_MAP: dict[str, str] = {k: lbl for k, lbl, _ in (_NAV_BROWSE + _NAV_LIBRARY)}
+_TITLE_MAP: dict[str, str] = {
+    **{k: lbl for k, lbl, _ in (_NAV_BROWSE + _NAV_LIBRARY)},
+    "search": "Search",
+}
 
 
 class CadenceWindow(Adw.ApplicationWindow):
@@ -94,6 +96,7 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._on_sign_out_cb = on_sign_out
 
         self._active_section: str = "home"
+        self._last_non_search_section: str = "home"
         self._nav_history: list[tuple[str, Any]] = []
         self._nav_index: int = -1
         self._nav_rows: dict[str, Gtk.ListBoxRow] = {}
@@ -122,7 +125,7 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._root_stack.set_hhomogeneous(False)
         self._root_stack.set_vhomogeneous(False)
         self._root_stack.set_transition_type(Gtk.StackTransitionType.SLIDE_UP_DOWN)
-        self._root_stack.set_transition_duration(240)
+        self._root_stack.set_transition_duration(180)
 
         # --- Page 1: Minimal Main Browse Layout ---
         outer_toolbar = Adw.ToolbarView()
@@ -155,13 +158,18 @@ class CadenceWindow(Adw.ApplicationWindow):
 
         top_header.pack_start(nav_box)
 
-        # Adaptive centered header title / inline search pill
+        # Adaptive centered header title / inline Spotify-style search bar
         self._header_search = Gtk.SearchEntry()
-        self._header_search.set_placeholder_text("Search songs, artists, albums…")
+        self._header_search.set_placeholder_text("What do you want to play?")
         self._header_search.add_css_class("cadence-header-search")
         self._header_search.set_hexpand(True)
         self._header_search.set_size_request(180, -1)
+        self._header_search.connect("changed", self._on_header_search_changed)
         self._header_search.connect("activate", self._on_header_search_activate)
+        self._header_search.connect("stop-search", self._on_header_search_stop)
+        search_focus = Gtk.EventControllerFocus()
+        search_focus.connect("enter", self._on_header_search_focus_enter)
+        self._header_search.add_controller(search_focus)
 
         search_clamp = Adw.Clamp()
         search_clamp.set_maximum_size(420)
@@ -193,11 +201,11 @@ class CadenceWindow(Adw.ApplicationWindow):
         )
         top_header.pack_end(self._profile_btn)
 
-        # Compact-only search shortcut button (shown when centered search pill collapses)
+        # Compact-only search shortcut button (reveals the unified top search bar)
         self._compact_search_btn = Gtk.Button.new_from_icon_name("system-search-symbolic")
         self._compact_search_btn.set_tooltip_text("Search (Ctrl+K)")
         self._compact_search_btn.set_visible(False)
-        self._compact_search_btn.connect("clicked", lambda _b: self._select_section("search"))
+        self._compact_search_btn.connect("clicked", lambda _b: self._focus_header_search())
         top_header.pack_end(self._compact_search_btn)
 
         outer_toolbar.add_top_bar(top_header)
@@ -238,8 +246,10 @@ class CadenceWindow(Adw.ApplicationWindow):
 
         self._nav_list = Gtk.ListBox()
         self._nav_list.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self._nav_list.set_activate_on_single_click(True)
         self._nav_list.add_css_class("navigation-sidebar")
         self._nav_list.connect("row-selected", self._on_nav_row_selected)
+        self._nav_list.connect("row-activated", self._on_nav_row_activated)
 
         for key, label, icon in _NAV_BROWSE:
             self._nav_list.append(self._make_nav_row(key, label, icon))
@@ -295,6 +305,7 @@ class CadenceWindow(Adw.ApplicationWindow):
         self._main_stack.set_hhomogeneous(False)
         self._main_stack.set_vhomogeneous(False)
         self._main_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        self._main_stack.set_transition_duration(120)
         self._main_stack.set_vexpand(True)
         self._populate_views()
         content_box.append(self._main_stack)
@@ -366,12 +377,40 @@ class CadenceWindow(Adw.ApplicationWindow):
         bp_compact.connect("unapply", self._on_compact_unapply)
         self.add_breakpoint(bp_compact)
 
+    def _focus_header_search(self) -> None:
+        self._root_stack.set_visible_child_name("main")
+        self._header_center_stack.set_visible_child_name("search")
+        self._header_search.grab_focus()
+        if self._header_search.get_text().strip():
+            self._select_section("search", record_history=True)
+
+    def _on_header_search_focus_enter(self, _ctrl: Gtk.EventControllerFocus) -> None:
+        if self._header_search.get_text().strip() and self._active_section != "search":
+            self._select_section("search", record_history=True)
+
+    def _on_header_search_changed(self, entry: Gtk.SearchEntry) -> None:
+        query = entry.get_text().strip()
+        if query:
+            if self._active_section != "search":
+                self._select_section("search", record_history=True)
+        elif self._active_section == "search":
+            target = self._last_non_search_section or "home"
+            self._select_section(target, record_history=False)
+
     def _on_header_search_activate(self, entry: Gtk.SearchEntry) -> None:
         query = entry.get_text().strip()
         if not query:
             self._select_section("search", record_history=True)
             return
-        self._open_search_with_query(query)
+        self._select_section("search", record_history=True)
+
+    def _on_header_search_stop(self, entry: Gtk.SearchEntry) -> None:
+        if entry.get_text():
+            entry.set_text("")
+        elif self._active_section == "search":
+            self._select_section(self._last_non_search_section or "home", record_history=False)
+        if self._is_compact and not entry.get_text().strip():
+            self._header_center_stack.set_visible_child_name("title")
 
     def _open_search_with_query(self, query: str) -> None:
         self._select_section("search", record_history=True)
@@ -421,10 +460,7 @@ class CadenceWindow(Adw.ApplicationWindow):
             self.show_toast("Interface scale: 100%")
             return True
         if ctrl and keyval in (Gdk.KEY_k, Gdk.KEY_K, Gdk.KEY_f, Gdk.KEY_F):
-            if self._header_center_stack.get_visible_child_name() == "search":
-                self._header_search.grab_focus()
-            else:
-                self._select_section("search", record_history=True)
+            self._focus_header_search()
             return True
         if ctrl and keyval in (Gdk.KEY_n, Gdk.KEY_N):
             if self._root_stack.get_visible_child_name() == "now-playing":
@@ -500,6 +536,7 @@ class CadenceWindow(Adw.ApplicationWindow):
             storage=self._storage,
             stream_resolver=self._stream_resolver,
             settings=self._settings,
+            search_entry=self._header_search,
             **common,
         )
 
@@ -758,17 +795,41 @@ class CadenceWindow(Adw.ApplicationWindow):
         kind, payload = self._nav_history[self._nav_index]
         self._restore_history_entry(kind, payload)
 
+    def _clear_nav_selection(self) -> None:
+        self._syncing_nav = True
+        try:
+            self._nav_list.unselect_all()
+        finally:
+            self._syncing_nav = False
+
     def _on_nav_row_selected(
         self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow | None
     ) -> None:
         if self._syncing_nav or row is None:
             return
         key = getattr(row, "_nav_key", None)
-        if key:
+        if key and key != self._active_section:
             self._select_section(key, record_history=True)
+
+    def _on_nav_row_activated(
+        self, _listbox: Gtk.ListBox, row: Gtk.ListBoxRow
+    ) -> None:
+        if self._syncing_nav:
+            return
+        key = getattr(row, "_nav_key", None)
+        if key:
+            if (
+                key != self._active_section
+                or self._root_stack.get_visible_child_name() != "main"
+            ):
+                self._select_section(key, record_history=True)
+            elif self._split_view.get_collapsed():
+                self._split_view.set_show_sidebar(False)
 
     def _select_section(self, key: str, *, record_history: bool = True) -> None:
         self._active_section = key
+        if key != "search":
+            self._last_non_search_section = key
         if record_history:
             self._push_history("section", key)
 
@@ -779,6 +840,8 @@ class CadenceWindow(Adw.ApplicationWindow):
                 self._nav_list.select_row(row)
             finally:
                 self._syncing_nav = False
+        else:
+            self._clear_nav_selection()
 
         title = _TITLE_MAP.get(key, "Cadence")
         self._content_title.set_subtitle(title)
@@ -790,11 +853,10 @@ class CadenceWindow(Adw.ApplicationWindow):
         view = self._views.get(key)
         if view is not None and hasattr(view, "ensure_loaded"):
             view.ensure_loaded()
-        if key == "search" and isinstance(view, SearchView):
-            view.focus_entry()
 
     def open_album(self, album: Album, *, record_history: bool = True) -> None:
         self._active_section = "detail"
+        self._clear_nav_selection()
         if record_history:
             self._push_history("album", album)
         self._content_title.set_subtitle(album.title or "Album")
@@ -806,6 +868,7 @@ class CadenceWindow(Adw.ApplicationWindow):
 
     def open_artist(self, artist: Artist, *, record_history: bool = True) -> None:
         self._active_section = "detail"
+        self._clear_nav_selection()
         if record_history:
             self._push_history("artist", artist)
         self._content_title.set_subtitle(artist.name or "Artist")
@@ -817,6 +880,7 @@ class CadenceWindow(Adw.ApplicationWindow):
 
     def open_playlist(self, playlist: Playlist, *, record_history: bool = True) -> None:
         self._active_section = "detail"
+        self._clear_nav_selection()
         if record_history:
             self._push_history("playlist", playlist)
         self._content_title.set_subtitle(playlist.title or "Playlist")

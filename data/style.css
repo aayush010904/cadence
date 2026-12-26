@@ -26,9 +26,8 @@ paned > separator {
   box-shadow: none;
 }
 
-/* Minimal top header bar */
+/* Native Libadwaita top header bar with subtle divider */
 .cadence-frosted-header {
-  background-color: transparent;
   border-bottom: 1px solid color-mix(in srgb, var(--window-fg-color) 7%, transparent);
   box-shadow: none;
 }
@@ -149,7 +148,7 @@ paned > separator {
 
 .cover-art-circle {
   border-radius: 9999px;
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--window-fg-color) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 8%, transparent);
 }
 
 /* Mood / Filter pill chips */
@@ -217,7 +216,7 @@ paned > separator {
   border-radius: 10px;
   margin-bottom: 2px;
   padding: 4px 6px;
-  transition: background-color 140ms ease;
+  transition: background-color 100ms ease;
 }
 
 .cadence-track-list > row:hover {
@@ -613,7 +612,7 @@ paned > separator {
 }
 
 .oled-mode .cadence-frosted-header {
-  background-color: transparent;
+  background-color: var(--headerbar-bg-color, #0a0a0e);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
 }
 
@@ -667,7 +666,7 @@ paned > separator {
   background-color: transparent;
   border: none;
   box-shadow: none;
-  transition: background-color 140ms ease;
+  transition: background-color 100ms ease;
 }
 
 .album-card:hover {
@@ -676,7 +675,7 @@ paned > separator {
 
 .cover-art {
   border-radius: 12px;
-  box-shadow: 0 4px 14px color-mix(in srgb, var(--window-fg-color) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--window-fg-color) 8%, transparent);
 }
 
 /* Hover-only floating play button on album cards (never obscures artwork at rest) */
@@ -733,8 +732,37 @@ paned > separator {
   background-color: color-mix(in srgb, var(--accent-bg-color) 10%, transparent);
 }
 
-/* Loading skeleton placeholders */
+/* Smooth animated loading skeleton placeholders */
+@keyframes cadence-skeleton-pulse {
+  0% {
+    opacity: 0.42;
+  }
+  50% {
+    opacity: 0.92;
+  }
+  100% {
+    opacity: 0.42;
+  }
+}
+
 .skeleton-box {
   border-radius: 12px;
-  background-color: color-mix(in srgb, var(--window-fg-color) 8%, transparent);
+  background-color: color-mix(in srgb, var(--window-fg-color) 11%, transparent);
+  animation: cadence-skeleton-pulse 1.35s ease-in-out infinite;
+}
+
+.skeleton-line {
+  border-radius: 6px;
+}
+
+.skeleton-pill {
+  border-radius: 9999px;
+}
+
+.skeleton-circle {
+  border-radius: 9999px;
+}
+
+.cadence-skeleton-card {
+  padding: 6px;
 }

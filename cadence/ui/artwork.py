@@ -77,6 +77,12 @@ class _BoundedLRU:
 _TEXTURE_CACHE = _BoundedLRU(_TEXTURE_CACHE_MAX)
 _BLUR_CACHE = _BoundedLRU(_BLUR_CACHE_MAX)
 
+try:
+    from PIL import Image as _PILImage, ImageFilter as _PILImageFilter  # type: ignore[import-not-found]
+except ImportError:
+    _PILImage = None
+    _PILImageFilter = None
+
 _HTTP_SESSION_LOCK = threading.Lock()
 _HTTP_SESSION: Any = None
 
@@ -464,20 +470,19 @@ class ArtworkCache:
             return cached
 
         tex: Gdk.Texture | None = None
-        try:
-            from PIL import Image, ImageFilter  # type: ignore[import-not-found]
-
-            with Image.open(path) as img:
-                rgba = img.convert("RGBA")
-                rgba.thumbnail((160, 160))
-                blurred = rgba.filter(ImageFilter.GaussianBlur(radius=22))
-                w, h = blurred.size
-                data = GLib.Bytes.new(blurred.tobytes())
-                tex = Gdk.MemoryTexture.new(
-                    w, h, Gdk.MemoryFormat.R8G8B8A8, data, w * 4
-                )
-        except Exception:
-            tex = None
+        if _PILImage is not None and _PILImageFilter is not None:
+            try:
+                with _PILImage.open(path) as img:
+                    rgba = img.convert("RGBA")
+                    rgba.thumbnail((160, 160))
+                    blurred = rgba.filter(_PILImageFilter.GaussianBlur(radius=22))
+                    w, h = blurred.size
+                    data = GLib.Bytes.new(blurred.tobytes())
+                    tex = Gdk.MemoryTexture.new(
+                        w, h, Gdk.MemoryFormat.R8G8B8A8, data, w * 4
+                    )
+            except Exception:
+                tex = None
 
         if tex is None:
             try:

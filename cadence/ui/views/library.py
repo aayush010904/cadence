@@ -21,6 +21,7 @@ from cadence.ui.artwork import ArtworkCache
 from cadence.ui.dialogs.playlist_dialog import PlaylistFormDialog
 from cadence.ui.dialogs.preferences import _format_bytes
 from cadence.ui.errors import friendly_error_message
+from cadence.ui.skeletons import make_card_grid_skeleton, make_track_list_skeleton
 from cadence.ui.views.detail import (
     AlbumOpenCallback,
     ArtistOpenCallback,
@@ -181,14 +182,18 @@ class LibraryView(Gtk.Box):
 
     def _show_loading(self) -> None:
         self._clear()
-        self._view_stack.set_visible_child_name("status")
-        spinner = Gtk.Spinner()
-        spinner.set_spinning(True)
-        spinner.set_size_request(32, 32)
-        spinner.set_halign(Gtk.Align.CENTER)
-        spinner.set_valign(Gtk.Align.CENTER)
-        spinner.set_vexpand(True)
-        self._status_box.append(spinner)
+        self._view_stack.set_visible_child_name("content")
+        art_sz = int(round((132 if self._is_compact else 152) * self._scale_factor))
+        if self._section in ("playlists", "albums", "artists"):
+            self._content_box.append(
+                make_card_grid_skeleton(
+                    count=8,
+                    art_size=art_sz,
+                    circular=(self._section == "artists"),
+                )
+            )
+        else:
+            self._content_box.append(make_track_list_skeleton(rows=8))
 
     def _show_sign_in_required(self) -> None:
         self._clear()
@@ -380,6 +385,7 @@ class LibraryView(Gtk.Box):
         listbox = Gtk.ListBox()
         listbox.add_css_class("cadence-track-list")
         listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        listbox.set_activate_on_single_click(True)
         listbox.connect(
             "row-activated",
             lambda _lb, r: self._player.play_queue(

@@ -106,7 +106,7 @@ class NowPlayingView(Gtk.Overlay):
         fg_toolbar.set_hexpand(True)
         fg_toolbar.set_vexpand(True)
 
-        # Top Bar: Frosted Collapse + Cadence label (left), Now Playing (center), Frosted Fullscreen + native buttons (right)
+        # Top Bar: Cadence brand (left), Now Playing (center), Fullscreen + native buttons (right)
         header = Adw.HeaderBar()
         header.add_css_class("flat")
         header.set_show_end_title_buttons(True)
@@ -114,17 +114,10 @@ class NowPlayingView(Gtk.Overlay):
         left_hdr = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         left_hdr.set_valign(Gtk.Align.CENTER)
 
-        collapse_btn = Gtk.Button.new_from_icon_name("pan-down-symbolic")
-        collapse_btn.add_css_class("flat")
-        collapse_btn.add_css_class("circular")
-        collapse_btn.add_css_class("cadence-np-circle-btn")
-        collapse_btn.set_tooltip_text("Close Now Playing (Esc)")
-        collapse_btn.connect("clicked", lambda _b: self._on_collapse())
-        left_hdr.append(collapse_btn)
-
         brand_lbl = Gtk.Label(label="Cadence")
         brand_lbl.add_css_class("heading")
         brand_lbl.add_css_class("cadence-np-brand")
+        brand_lbl.set_margin_start(6)
         left_hdr.append(brand_lbl)
         header.pack_start(left_hdr)
 
@@ -460,6 +453,19 @@ class NowPlayingView(Gtk.Overlay):
         fg_toolbar.set_content(self._layout_stack)
         self.add_overlay(fg_toolbar)
         self.set_clip_overlay(fg_toolbar, True)
+
+        # Anchor Collapse button in the bottom-right corner to match PlayerBar's expand chevron
+        self._collapse_btn = Gtk.Button.new_from_icon_name("pan-down-symbolic")
+        self._collapse_btn.add_css_class("flat")
+        self._collapse_btn.add_css_class("circular")
+        self._collapse_btn.add_css_class("cadence-np-circle-btn")
+        self._collapse_btn.set_tooltip_text("Close Now Playing (Esc)")
+        self._collapse_btn.set_halign(Gtk.Align.END)
+        self._collapse_btn.set_valign(Gtk.Align.END)
+        self._collapse_btn.set_margin_end(14)
+        self._collapse_btn.set_margin_bottom(12)
+        self._collapse_btn.connect("clicked", lambda _b: self._on_collapse())
+        self.add_overlay(self._collapse_btn)
 
     def _open_artist_from_now_playing(self, name: str, channel_id: str | None) -> None:
         self._on_collapse()

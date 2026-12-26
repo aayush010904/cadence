@@ -246,7 +246,7 @@ class PreferencesDialog(Adw.PreferencesDialog):
         bg_row = Adw.SwitchRow()
         bg_row.set_title("Background Playback")
         bg_row.set_subtitle(
-            "Keep audio playing in the background when the main window is closed"
+            "Keep playing when the window is closed (reopen from app launcher or press Ctrl+Q to quit)"
         )
         self._settings.bind(
             "background-playback", bg_row, "active", Gio.SettingsBindFlags.DEFAULT

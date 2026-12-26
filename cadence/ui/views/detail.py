@@ -25,6 +25,7 @@ from cadence.ui.artwork import ArtworkCache
 from cadence.ui.dialogs.playlist_dialog import AddToPlaylistDialog, PlaylistFormDialog
 from cadence.ui.errors import friendly_error_message
 from cadence.ui.player_bar import format_duration
+from cadence.ui.skeletons import make_detail_skeleton
 
 logger = logging.getLogger("cadence.ui.detail")
 
@@ -271,35 +272,16 @@ def make_media_card(
         play_btn.connect("clicked", lambda _b, obj=item: on_play(obj))
         overlay.add_overlay(play_btn)
 
-    # Hover reveals play pill cleanly and pre-warms tracks for instant playback
+    # Hover reveals play pill cleanly without firing stream-resolution churn on mouse sweeps
     motion = Gtk.EventControllerMotion()
-    warm_timer: list[int | None] = [None]
-
-    def _on_enter(_ctrl: Gtk.EventControllerMotion, _x: float, _y: float) -> None:
-        card.add_css_class("card-hovered")
-        if isinstance(item, Track) and on_warm_track is not None:
-            def _fire_warm() -> bool:
-                warm_timer[0] = None
-                on_warm_track(item)
-                return False
-            if warm_timer[0] is not None:
-                GLib.source_remove(warm_timer[0])
-            warm_timer[0] = GLib.timeout_add(140, _fire_warm)
-
-    def _on_leave(_ctrl: Gtk.EventControllerMotion) -> None:
-        card.remove_css_class("card-hovered")
-        if warm_timer[0] is not None:
-            GLib.source_remove(warm_timer[0])
-            warm_timer[0] = None
-
-    motion.connect("enter", _on_enter)
-    motion.connect("leave", _on_leave)
+    motion.connect("enter", lambda _c, _x, _y: card.add_css_class("card-hovered"))
+    motion.connect("leave", lambda _c: card.remove_css_class("card-hovered"))
     card.add_controller(motion)
 
-    # Clicking cover art opens (or plays for Track)
+    # Clicking cover art opens (or plays for Track); attached to art_box so play_btn never double-fires
     click = Gtk.GestureClick()
     click.connect("released", lambda _g, _n, _x, _y, obj=item: on_open(obj))
-    overlay.add_controller(click)
+    art_box.add_controller(click)
     card.append(overlay)
 
     title_btn = Gtk.Button()
@@ -407,7 +389,7 @@ def make_track_row(
 
         if hover_tid[0] is not None:
             GLib.source_remove(hover_tid[0])
-        hover_tid[0] = GLib.timeout_add(140, _warm)
+        hover_tid[0] = GLib.timeout_add(350, _warm)
 
     def _on_row_leave(_ctrl: Gtk.EventControllerMotion) -> None:
         if hover_tid[0] is not None:
@@ -953,22 +935,10 @@ class DetailView(Gtk.Box):
                     break
                 box.remove(child)
 
-    def _show_loading(self, title: str) -> None:
+    def _show_loading(self, _title: str) -> None:
         self._clear_body()
-        self._view_stack.set_visible_child_name("status")
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        box.set_valign(Gtk.Align.CENTER)
-        box.set_halign(Gtk.Align.CENTER)
-        box.set_vexpand(True)
-        spinner = Adw.Spinner() if hasattr(Adw, "Spinner") else Gtk.Spinner()
-        if hasattr(spinner, "set_spinning"):
-            spinner.set_spinning(True)
-        spinner.set_size_request(32, 32)
-        box.append(spinner)
-        lbl = Gtk.Label(label=f"Loading {title}…")
-        lbl.add_css_class("dimmed")
-        box.append(lbl)
-        self._status_box.append(box)
+        self._view_stack.set_visible_child_name("content")
+        self._root_box.append(make_detail_skeleton())
 
     def show_album(self, album: Album) -> None:
         self._load_generation += 1
@@ -1784,6 +1754,7 @@ class DetailView(Gtk.Box):
         listbox = Gtk.ListBox()
         listbox.add_css_class("cadence-track-list")
         listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+        listbox.set_activate_on_single_click(True)
 
         def _on_row_activated(_lb: Gtk.ListBox, row: Gtk.ListBoxRow) -> None:
             tr = getattr(row, "_track", None)

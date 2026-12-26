@@ -30,7 +30,7 @@ pacman -Syu --noconfirm --needed \
   adwaita-icon-theme adwaita-icon-theme-legacy gtk4 libadwaita librsvg libsecret libportal-gtk4 glib-networking \
   gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-libav \
   gst-plugin-pipewire \
-  python python-pip python-gobject python-cairo python-requests \
+  python python-pip python-gobject python-cairo python-pillow python-requests \
   python-secretstorage
 
 pip install --break-system-packages --root-user-action=ignore --prefix=/usr \
@@ -76,6 +76,9 @@ cp -r /usr/share/cadence "$APPDIR/share/"
 cp -r /usr/share/icons/Adwaita* "$APPDIR/share/icons/"
 # ${SHARUN_DIR} is expanded by the AppImage at launch.
 echo 'CADENCE_GRESOURCE_PATH=${SHARUN_DIR}/share/cadence/cadence.gresource' >> "$APPDIR/.env"
+# Prevent host GTK2/GTK3 theme overrides from clashing with bundled libadwaita.
+echo 'GTK_THEME=' >> "$APPDIR/.env"
+echo 'GTK_MODULES=' >> "$APPDIR/.env"
 
 ./quick-sharun.sh --make-appimage
 mkdir -p "$OUT_DIR"

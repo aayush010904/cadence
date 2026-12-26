@@ -216,6 +216,7 @@ class QueueLyricsPane(Gtk.Box):
 
         self._queue_list = Gtk.ListBox()
         self._queue_list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self._queue_list.set_activate_on_single_click(True)
         self._queue_list.add_css_class("navigation-sidebar")
         self._queue_list.connect("row-activated", self._on_queue_row_activated)
         queue_scroll.set_child(self._queue_list)

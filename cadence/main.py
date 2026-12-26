@@ -483,7 +483,7 @@ class CadenceApplication(Adw.Application):
             dlg.present(self._window)
 
     def _on_window_close_request(self, window: Gtk.Window) -> bool:
-        bg_enabled = self._get_bool_setting("background-playback", True)
+        bg_enabled = self._get_bool_setting("background-playback", False)
         is_playing = (
             self._player is not None
             and self._player.state in (PlaybackState.PLAYING, PlaybackState.BUFFERING)
@@ -491,9 +491,19 @@ class CadenceApplication(Adw.Application):
         if bg_enabled and is_playing:
             self._request_background_portal(window)
             self._ensure_background_hold()
+            self._notify_background_playback()
             window.set_visible(False)
             return True
         return False
+
+    def _notify_background_playback(self) -> None:
+        """Inform the user when Cadence hides to background without a tray icon."""
+        try:
+            notif = Gio.Notification.new("Cadence is playing in the background")
+            notif.set_body("Reopen Cadence from your apps menu, or press Ctrl+Q while focused to quit.")
+            self.send_notification("background-playback", notif)
+        except Exception as exc:
+            logger.debug("Background playback notification unavailable: %s", exc)
 
     def _ensure_background_hold(self) -> None:
         if not self._holding_background:

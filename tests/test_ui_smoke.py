@@ -21,6 +21,7 @@ UI_MODULES = [
     "cadence.ui.player_bar",
     "cadence.ui.now_playing",
     "cadence.ui.profile_button",
+    "cadence.ui.skeletons",
     "cadence.ui.errors",
     "cadence.ui.queue_lyrics_pane",
     "cadence.ui.views.home",

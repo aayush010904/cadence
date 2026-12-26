@@ -20,6 +20,7 @@ from cadence.core.workers import WorkerPool
 from cadence.core.ytm_client import AuthExpiredError, NetworkOfflineError, YTMClient
 from cadence.ui.artwork import ArtworkCache
 from cadence.ui.errors import friendly_error_message
+from cadence.ui.skeletons import make_card_grid_skeleton, make_track_list_skeleton
 from cadence.ui.views.detail import (
     AlbumOpenCallback,
     ArtistOpenCallback,
@@ -53,6 +54,7 @@ class SearchView(Gtk.Box):
         artwork_cache: ArtworkCache,
         worker_pool: WorkerPool,
         settings: Gio.Settings | None = None,
+        search_entry: Gtk.SearchEntry | None = None,
         on_open_album: Callable[[Album], None],
         on_open_artist: Callable[[Artist], None],
         on_open_playlist: Callable[[Playlist], None],
@@ -93,40 +95,42 @@ class SearchView(Gtk.Box):
         self._filter_buttons: list[tuple[str | None, Gtk.ToggleButton]] = []
         self._is_compact = False
         self._scale_factor = 1.0
+        self._external_entry = search_entry
 
         self._build_ui()
         self._show_initial_prompt()
         self.connect("unmap", self._on_unmap)
 
     def _build_ui(self) -> None:
-        top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
-        top_box.set_margin_top(18)
-        top_box.set_margin_bottom(8)
+        top_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        top_box.set_margin_top(14)
+        top_box.set_margin_bottom(6)
         top_box.set_margin_start(22)
         top_box.set_margin_end(22)
 
         clamp_top = Adw.Clamp()
-        clamp_top.set_maximum_size(860)
-        top_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        clamp_top.set_maximum_size(1020)
+        top_inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
 
-        entry_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self._search_entry = Gtk.SearchEntry()
-        self._search_entry.set_hexpand(True)
-        self._search_entry.set_placeholder_text("Search songs, albums, artists, playlists…")
-        self._search_entry.add_css_class("cadence-search-entry")
-        self._search_entry.connect("search-changed", self._on_search_changed)
-        self._search_entry.connect("activate", lambda _e: self._execute_search(force=True))
-        entry_row.append(self._search_entry)
+        if self._external_entry is not None:
+            self._search_entry = self._external_entry
+            self._search_entry.connect("changed", self._on_search_changed)
+            self._search_entry.connect("activate", lambda _e: self._execute_search(force=True))
+        else:
+            entry_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+            self._search_entry = Gtk.SearchEntry()
+            self._search_entry.set_hexpand(True)
+            self._search_entry.set_placeholder_text("Search songs, albums, artists, playlists…")
+            self._search_entry.add_css_class("cadence-search-entry")
+            self._search_entry.connect("changed", self._on_search_changed)
+            self._search_entry.connect("activate", lambda _e: self._execute_search(force=True))
+            entry_row.append(self._search_entry)
+            top_inner.append(entry_row)
 
-        self._loading_spinner = Adw.Spinner() if hasattr(Adw, "Spinner") else Gtk.Spinner()
-        self._loading_spinner.set_size_request(20, 20)
-        self._loading_spinner.set_valign(Gtk.Align.CENTER)
-        self._loading_spinner.set_visible(False)
-        entry_row.append(self._loading_spinner)
-        top_inner.append(entry_row)
-
+        chips_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         chips_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
         chips_box.set_halign(Gtk.Align.START)
+        chips_box.set_hexpand(True)
         for fval, flabel in _FILTERS:
             btn = Gtk.ToggleButton(label=flabel)
             btn.add_css_class("pill")
@@ -135,7 +139,14 @@ class SearchView(Gtk.Box):
             btn.connect("toggled", self._on_chip_toggled, fval)
             chips_box.append(btn)
             self._filter_buttons.append((fval, btn))
-        top_inner.append(chips_box)
+        chips_row.append(chips_box)
+
+        self._loading_spinner = Adw.Spinner() if hasattr(Adw, "Spinner") else Gtk.Spinner()
+        self._loading_spinner.set_size_request(18, 18)
+        self._loading_spinner.set_valign(Gtk.Align.CENTER)
+        self._loading_spinner.set_visible(False)
+        chips_row.append(self._loading_spinner)
+        top_inner.append(chips_row)
 
         clamp_top.set_child(top_inner)
         top_box.append(clamp_top)
@@ -247,12 +258,16 @@ class SearchView(Gtk.Box):
         if (query, self._active_filter) == self._last_executed_key:
             return
 
+        if self._results_stack.get_visible_child_name() == "status":
+            self._show_loading_skeletons()
+            self._set_loading_indicator(True)
+
         def _fire() -> bool:
             self._debounce_id = None
             self._execute_search(force=False)
             return False
 
-        self._debounce_id = GLib.timeout_add(250, _fire)
+        self._debounce_id = GLib.timeout_add(200, _fire)
 
     def _execute_search(self, *, force: bool = False) -> None:
         if self._debounce_id is not None:
@@ -277,6 +292,7 @@ class SearchView(Gtk.Box):
         logger.debug("Executing search query=%r filter=%r gen=%d", query, filter_type, gen)
 
         self._set_loading_indicator(True)
+        self._show_loading_skeletons()
 
         def _done(results: SearchResults) -> None:
             if gen != self._generation:
@@ -305,6 +321,21 @@ class SearchView(Gtk.Box):
             self._loading_spinner.set_spinning(spinning)
         self._loading_spinner.set_visible(spinning)
 
+    def _show_loading_skeletons(self) -> None:
+        self._clear_results()
+        self._results_stack.set_visible_child_name("content")
+        art_sz = int(round((132 if self._is_compact else 152) * self._scale_factor))
+        if self._active_filter in (None, "songs"):
+            self._results_box.append(make_track_list_skeleton(rows=5))
+        if self._active_filter != "songs":
+            self._results_box.append(
+                make_card_grid_skeleton(
+                    count=6,
+                    art_size=art_sz,
+                    circular=(self._active_filter == "artists"),
+                )
+            )
+
     def _render_results(self, query: str, results: SearchResults) -> None:
         self._clear_results()
         if not (results.songs or results.albums or results.artists or results.playlists):
@@ -328,6 +359,7 @@ class SearchView(Gtk.Box):
             listbox = Gtk.ListBox()
             listbox.add_css_class("cadence-track-list")
             listbox.set_selection_mode(Gtk.SelectionMode.NONE)
+            listbox.set_activate_on_single_click(True)
             listbox.connect(
                 "row-activated",
                 lambda _lb, r: self._player.play_track(r._track)  # type: ignore[attr-defined]

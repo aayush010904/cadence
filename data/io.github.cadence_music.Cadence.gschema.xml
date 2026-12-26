@@ -73,7 +73,7 @@
     </key>
 
     <key name="background-playback" type="b">
-      <default>true</default>
+      <default>false</default>
       <summary>Background playback</summary>
       <description>Continue audio playback in the background when the main window is closed.</description>
     </key>
