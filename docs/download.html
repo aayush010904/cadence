@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Download Cadence v0.1.1 — Native YouTube Music for Linux</title>
-  <meta name="description" content="Download Cadence v0.1.1 AppImage, Flatpak, source archives, release notes, and Linux distro install commands for Fedora, Ubuntu, Arch, and openSUSE." />
+  <title>Download Cadence v0.1.2 — Native YouTube Music for Linux</title>
+  <meta name="description" content="Download Cadence v0.1.2 AppImage and Flatpak packages for x86_64 and aarch64, release notes, and Linux distro install commands for Fedora, Ubuntu, Arch, and openSUSE." />
   <meta name="theme-color" content="#000000" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -26,6 +26,7 @@
         <a class="nav-link" href="index.html#discover">Discover</a>
         <a class="nav-link" href="index.html#themes">Appearance</a>
         <a class="nav-link" href="index.html#privacy">Privacy</a>
+        <a class="nav-link" href="index.html#feedback">Feedback</a>
         <a class="nav-link" href="download.html" aria-current="page">Download</a>
       </nav>
 
@@ -47,31 +48,39 @@
   <main id="main">
     <section class="release-hero">
       <div class="container">
-        <h1>Cadence v0.1.1</h1>
-        <p class="release-subtitle">Pre-built AppImage and Flatpak packages, source archives, and setup commands for Wayland and X11 Linux desktops.</p>
+        <h1>Cadence v0.1.2</h1>
+        <p class="release-subtitle">Pre-built AppImage and Flatpak packages for x86_64 and aarch64, plus setup commands for Wayland and X11 Linux desktops.</p>
         <p class="release-meta">Latest Release &nbsp;/&nbsp; Python 3.11+ &nbsp;/&nbsp; GTK4 + Libadwaita &nbsp;/&nbsp; GPL-3.0-or-later</p>
 
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/aayush010904/cadence/releases/tag/v0.1.1">View release on GitHub</a>
-          <a class="link-arrow" href="https://github.com/aayush010904/cadence">Browse source</a>
+          <a class="btn btn-primary" href="https://github.com/aayush010904/cadence/releases/tag/v.0.1.2">View release on GitHub</a>
+          <a class="link-arrow" href="index.html#feedback">Rate &amp; review</a>
         </div>
 
-        <div class="asset-grid">
-          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/download/v0.1.1/Cadence-x86_64.AppImage">
+        <div class="asset-grid asset-grid-multi">
+          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/download/v.0.1.2/Cadence-x86_64.AppImage">
             <span class="asset-title">AppImage (x86_64)</span>
             <span class="asset-sub">Cadence-x86_64.AppImage</span>
           </a>
-          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/download/v0.1.1/Cadence-x86_64.flatpak">
-            <span class="asset-title">Flatpak Bundle (x86_64)</span>
+          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/download/v.0.1.2/Cadence-x86_64.flatpak">
+            <span class="asset-title">Flatpak (x86_64)</span>
             <span class="asset-sub">Cadence-x86_64.flatpak</span>
           </a>
-          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/download/v0.1.1/SHA256SUMS">
+          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/download/v.0.1.2/Cadence-aarch64.AppImage">
+            <span class="asset-title">AppImage (aarch64)</span>
+            <span class="asset-sub">Cadence-aarch64.AppImage</span>
+          </a>
+          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/download/v.0.1.2/Cadence-aarch64.flatpak">
+            <span class="asset-title">Flatpak (aarch64)</span>
+            <span class="asset-sub">Cadence-aarch64.flatpak</span>
+          </a>
+          <a class="asset-card" href="https://github.com/aayush010904/cadence/releases/download/v.0.1.2/SHA256SUMS">
             <span class="asset-title">Checksums</span>
             <span class="asset-sub">SHA256SUMS</span>
           </a>
         </div>
 
-        <p class="release-note">Flathub is not published yet. Prefer installing from source? Run <code>./scripts/install-user.sh</code> (no root required) or follow the distro steps below.</p>
+        <p class="release-note">Flathub is not published yet. Note: <code>aarch64</code> packages are newly added and not yet tested on physical ARM hardware. Prefer installing from source? Run <code>./scripts/install-user.sh</code> (no root required).</p>
       </div>
     </section>
 
@@ -182,17 +191,17 @@ flatpak run io.github.cadence_music.Cadence</code></pre>
     <section class="band">
       <div class="container install-wrap">
         <div class="showcase-head">
-          <h2>What’s in v0.1.1</h2>
-          <p>Performance, stream reliability, and pre-built Linux packages.</p>
+          <h2>What’s in v0.1.2</h2>
+          <p>Native Libadwaita polish, snappier navigation, animated skeletons, and ARM64 packages.</p>
         </div>
 
         <ul class="release-list">
-          <li><strong>Pre-built packages</strong>Automated GitHub Actions builds for x86_64 AppImage and Flatpak bundles with SHA256 checksums.</li>
-          <li><strong>Stream reliability</strong>Updated yt-dlp with yt-dlp-ejs, pooled resolvers, disk player cache, and automatic HTTP 403/410/416 retry.</li>
-          <li><strong>Performance</strong>Fixed idle CPU spin on search focus, batched SQLite download lookups, and async LRU-cached artwork decoding.</li>
-          <li><strong>Now Playing &amp; lyrics</strong>Full-bleed ambient artwork backdrop, uncropped HiDPI art, opt-in LRCLIB synced lyrics, and F11 fullscreen.</li>
-          <li><strong>Adaptive shell</strong>Dual OverlaySplitView drawers, Back/Forward history, 85–140% scale, Compact density, and Light / Dark / OLED themes.</li>
-          <li><strong>Privacy</strong>Zero telemetry, libsecret keyring storage, 0700/0600 XDG permissions, and log secret redaction.</li>
+          <li><strong>Native AppImage styling</strong>Unsets <code>GTK_THEME</code> before Libadwaita initializes so legacy GTK4 CSS no longer overrides headers, chips, or sliders.</li>
+          <li><strong>Unified top search</strong>Spotify-style live search in the header bar with Search removed from the sidebar; clearing returns to your previous view.</li>
+          <li><strong>Single-click responsiveness</strong>Single-click activation across the sidebar, track lists, and queue, plus cleaner mood chip grouping and card click targets.</li>
+          <li><strong>Animated skeleton loaders</strong>Pulsing card, shelf, track-list, and detail skeletons across Home, Library, Search, and Detail views.</li>
+          <li><strong>Background playback default</strong>Defaults to off so closing the window quits cleanly without a tray icon, with a notification when re-enabled.</li>
+          <li><strong>aarch64 packages</strong>Added automated <code>aarch64</code> AppImage and Flatpak builds alongside <code>x86_64</code>, pinned by container digest.</li>
         </ul>
 
         <div class="disclosure-stack">

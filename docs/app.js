@@ -104,4 +104,79 @@
       }, 1800);
     });
   });
+
+  // Feedback & Review star picker + pre-filled GitHub Issue submission
+  const feedbackForm = document.querySelector("[data-feedback-form]");
+  const starGroup = document.querySelector("[data-star-group]");
+  const starSummary = document.querySelector("[data-star-summary]");
+  const feedbackStatus = document.querySelector("[data-feedback-status]");
+
+  if (feedbackForm && starGroup) {
+    const starBtns = Array.from(starGroup.querySelectorAll("[data-star-value]"));
+    let selectedRating = 5;
+
+    const paintStars = (rating) => {
+      starBtns.forEach((btn) => {
+        const val = Number(btn.dataset.starValue);
+        btn.classList.toggle("is-active", val <= rating);
+      });
+    };
+
+    const setRating = (rating) => {
+      selectedRating = Math.max(1, Math.min(5, rating));
+      starBtns.forEach((btn) => {
+        const val = Number(btn.dataset.starValue);
+        btn.setAttribute("aria-checked", String(val === selectedRating));
+        btn.tabIndex = val === selectedRating ? 0 : -1;
+      });
+      paintStars(selectedRating);
+      if (starSummary) starSummary.textContent = `${selectedRating} / 5`;
+    };
+
+    setRating(selectedRating);
+
+    starBtns.forEach((btn, idx) => {
+      const val = Number(btn.dataset.starValue);
+      btn.addEventListener("click", () => setRating(val));
+      btn.addEventListener("mouseenter", () => paintStars(val));
+      btn.addEventListener("keydown", (event) => {
+        if (!["ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown"].includes(event.key)) return;
+        event.preventDefault();
+        const dir = event.key === "ArrowRight" || event.key === "ArrowUp" ? 1 : -1;
+        const nextIdx = Math.max(0, Math.min(starBtns.length - 1, idx + dir));
+        setRating(Number(starBtns[nextIdx].dataset.starValue));
+        starBtns[nextIdx].focus();
+      });
+    });
+
+    starGroup.addEventListener("mouseleave", () => paintStars(selectedRating));
+
+    feedbackForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const formData = new FormData(feedbackForm);
+      const kind = String(formData.get("kind") || "Review").trim();
+      const setup = String(formData.get("setup") || "").trim();
+      const review = String(formData.get("review") || "").trim();
+      if (!review) return;
+
+      const stars = "★".repeat(selectedRating) + "☆".repeat(5 - selectedRating);
+      const title = `[${kind}] ${selectedRating}/5 — ${review.slice(0, 60)}${review.length > 60 ? "…" : ""}`;
+      const bodyLines = [
+        `**Type:** ${kind}`,
+        `**Rating:** ${stars} (${selectedRating}/5)`,
+        "**Version:** v0.1.2",
+      ];
+      if (setup) bodyLines.push(`**Setup:** ${setup}`);
+      bodyLines.push("", review);
+
+      const url = new URL("https://github.com/aayush010904/cadence/issues/new");
+      url.searchParams.set("title", title);
+      url.searchParams.set("body", bodyLines.join("\n"));
+
+      window.open(url.toString(), "_blank", "noopener,noreferrer");
+      if (feedbackStatus) {
+        feedbackStatus.textContent = "Opened a pre-filled GitHub Issue tab — click Submit there to publish your review.";
+      }
+    });
+  }
 })();

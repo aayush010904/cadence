@@ -26,6 +26,7 @@
         <a class="nav-link" href="#discover">Discover</a>
         <a class="nav-link" href="#themes">Appearance</a>
         <a class="nav-link" href="#privacy">Privacy</a>
+        <a class="nav-link" href="#feedback">Feedback</a>
         <a class="nav-link" href="download.html">Download</a>
       </nav>
 
@@ -51,7 +52,7 @@
         <h1>YouTube Music, native.</h1>
         <p class="hero-lead">Free, ad-free, and no sign-in required. Built with GTK4, Libadwaita, and GStreamer for Linux.</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="download.html">Download v0.1.1</a>
+          <a class="btn btn-primary" href="download.html">Download v0.1.2</a>
           <a class="link-arrow" href="https://github.com/aayush010904/cadence">View on GitHub</a>
         </div>
       </div>
@@ -170,13 +171,74 @@
       </div>
     </section>
 
-    <section class="band band-alt">
+    <section class="band band-alt" id="feedback">
+      <div class="container feedback-wrap">
+        <div class="showcase-head">
+          <h2>Rate &amp; review Cadence.</h2>
+          <p>Share how Cadence runs on your desktop. Reviews open as a pre-filled GitHub Issue—no accounts beyond GitHub, and zero third-party trackers.</p>
+        </div>
+
+        <form class="feedback-card" data-feedback-form>
+          <div class="feedback-rating-row">
+            <span class="feedback-label" id="rating-label">Your rating</span>
+            <div class="star-rating" role="radiogroup" aria-labelledby="rating-label" data-star-group>
+              <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="1 out of 5 stars" data-star-value="1">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+              </button>
+              <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="2 out of 5 stars" data-star-value="2">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+              </button>
+              <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="3 out of 5 stars" data-star-value="3">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+              </button>
+              <button class="star-btn" type="button" role="radio" aria-checked="false" aria-label="4 out of 5 stars" data-star-value="4">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+              </button>
+              <button class="star-btn" type="button" role="radio" aria-checked="true" aria-label="5 out of 5 stars" data-star-value="5">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 6.08 6.7.9-4.9 4.68 1.22 6.64L12 17.58l-5.92 3.22 1.22-6.64-4.9-4.68 6.7-.9L12 2.5z"/></svg>
+              </button>
+            </div>
+            <span class="star-summary" data-star-summary aria-live="polite">5 / 5</span>
+          </div>
+
+          <div class="feedback-grid">
+            <label class="feedback-field">
+              <span class="feedback-label">Type</span>
+              <select class="feedback-input" name="kind">
+                <option value="Review">Review</option>
+                <option value="Bug report">Bug report</option>
+                <option value="Feature request">Feature request</option>
+              </select>
+            </label>
+
+            <label class="feedback-field">
+              <span class="feedback-label">Setup (optional)</span>
+              <input class="feedback-input" type="text" name="setup" placeholder="e.g. Fedora 43, AppImage, GNOME" />
+            </label>
+          </div>
+
+          <label class="feedback-field">
+            <span class="feedback-label">Your review or feedback</span>
+            <textarea class="feedback-input feedback-textarea" name="review" rows="4" required
+              placeholder="What do you like, what felt rough, or what should we build next?"></textarea>
+          </label>
+
+          <div class="feedback-actions">
+            <button class="btn btn-primary" type="submit">Submit on GitHub</button>
+            <a class="link-arrow" href="https://github.com/aayush010904/cadence/issues">Read all feedback</a>
+          </div>
+          <p class="feedback-status" data-feedback-status aria-live="polite"></p>
+        </form>
+      </div>
+    </section>
+
+    <section class="band">
       <div class="container cta-center">
         <h2>Ready when you are.</h2>
-        <p>Download pre-built AppImage or Flatpak packages for Cadence v0.1.1, or install to your app menu without root.</p>
+        <p>Download pre-built AppImage or Flatpak packages for Cadence v0.1.2, or install to your app menu without root.</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="download.html">Download v0.1.1</a>
-          <a class="link-arrow" href="https://github.com/aayush010904/cadence/releases/tag/v0.1.1">Release notes</a>
+          <a class="btn btn-primary" href="download.html">Download v0.1.2</a>
+          <a class="link-arrow" href="https://github.com/aayush010904/cadence/releases/tag/v.0.1.2">Release notes</a>
         </div>
       </div>
     </section>

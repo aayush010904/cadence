@@ -676,6 +676,10 @@ button {
   max-width: 920px;
 }
 
+.asset-grid-multi {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
 .asset-card {
   display: flex;
   flex-direction: column;
@@ -894,6 +898,126 @@ td code {
   font-family: var(--font-mono);
   font-size: 0.82rem;
   color: var(--text);
+}
+
+/* Feedback & Review section */
+.feedback-wrap {
+  max-width: 720px;
+  margin-inline: auto;
+}
+
+.feedback-card {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  margin-top: 2.25rem;
+  padding: clamp(1.5rem, 4vw, 2.25rem);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface);
+  box-shadow: var(--shadow-soft);
+}
+
+.feedback-rating-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+}
+
+.feedback-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.star-rating {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.star-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-pill);
+  color: var(--text-tertiary);
+  transition: color 140ms ease, transform 140ms ease, background-color 140ms ease;
+}
+
+.star-btn.is-active {
+  color: #f59e0b;
+}
+
+.star-btn:hover,
+.star-btn:focus-visible {
+  background-color: var(--seg-bg);
+  transform: scale(1.08);
+}
+
+.star-summary {
+  font-family: var(--font-mono);
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.feedback-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.feedback-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.feedback-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid rgba(142, 142, 147, 0.25);
+  border-radius: var(--radius-sm);
+  background-color: var(--bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  transition: border-color 160ms ease;
+}
+
+.feedback-input:focus {
+  outline: none;
+  border-color: var(--focus);
+}
+
+.feedback-textarea {
+  min-height: 112px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.feedback-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  margin-top: 0.25rem;
+}
+
+.feedback-status {
+  margin: 0;
+  min-height: 1.25rem;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 640px) {
+  .feedback-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Footer — Apple-minimal, borderless */
