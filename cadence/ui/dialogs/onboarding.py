@@ -72,7 +72,7 @@ class OnboardingDialog(Adw.Dialog):
         # Hero
         hero = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         hero.set_halign(Gtk.Align.CENTER)
-        icon = Gtk.Image.new_from_icon_name("io.github.cadence_music.Cadence")
+        icon = Gtk.Image.new_from_icon_name("io.github.aayush010904.Cadence")
         icon.set_pixel_size(64)
         hero.append(icon)
 

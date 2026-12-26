@@ -20,7 +20,7 @@ fi
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUT_DIR="${OUT_DIR:-/out}"
 WORK_DIR="$(mktemp -d)"
-APP_ID="io.github.cadence_music.Cadence"
+APP_ID="io.github.aayush010904.Cadence"
 
 # Pinned so an upstream change cannot silently alter release builds.
 QUICK_SHARUN_COMMIT="de665cabb405dcbd7bea69933696d332d88fb641"

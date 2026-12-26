@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>@APP_ID@</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>Cadence</name>
+  <summary>Native YouTube Music client for GNOME</summary>
+
+  <description>
+    <p>
+      Cadence is a native GNOME desktop client for YouTube Music built with GTK4,
+      Libadwaita, and GStreamer. It offers gapless audio playback, MPRIS2 desktop
+      integration, offline track and playlist downloads, and adaptive artwork theming.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">@APP_ID@.desktop</launchable>
+
+  <url type="homepage">https://aayush010904.github.io/cadence/</url>
+  <url type="bugtracker">https://github.com/aayush010904/cadence/issues</url>
+  <url type="vcs-browser">https://github.com/aayush010904/cadence</url>
+
+  <developer id="io.github.aayush010904">
+    <name>Aayush Chauhan</name>
+  </developer>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#ffd8de</color>
+    <color type="primary" scheme_preference="dark">#4c0519</color>
+  </branding>
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/aayush010904/cadence/main/assets/preview-now-playing.png</image>
+      <caption>Now Playing view with ambient artwork backdrop and synced lyrics</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/aayush010904/cadence/main/assets/preview-home.png</image>
+      <caption>Home feed with mood filters, Quick Picks, and shelves</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/aayush010904/cadence/main/assets/preview-light.png</image>
+      <caption>Adaptive light mode with dynamic artwork accent colors</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/aayush010904/cadence/main/assets/preview-album.png</image>
+      <caption>Album view with centered artwork hero and tracklist</caption>
+    </screenshot>
+  </screenshots>
+
+  <releases>
+    <release version="0.1.2" date="2026-12-26">
+      <description>
+        <p>Added aarch64 Flatpak and AppImage builds, improved responsiveness and unified top search, added skeleton loading states, and updated AppStream metadata and App ID for Flathub.</p>
+      </description>
+    </release>
+    <release version="0.1.1" date="2026-12-25">
+      <description>
+        <p>Updated bundled yt-dlp wheels and added automated Flatpak and AppImage builds via GitHub Actions.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-25">
+      <description>
+        <p>Initial release of Cadence with native Libadwaita UI, synced lyrics, gapless playback, MPRIS2, and offline downloads.</p>
+      </description>
+    </release>
+  </releases>
+
+  <content_rating type="oars-1.1" />
+</component>

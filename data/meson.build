@@ -2,7 +2,7 @@ data_conf = configuration_data()
 data_conf.set('APP_ID', app_id)
 
 desktop_file = configure_file(
-  input: 'io.github.cadence_music.Cadence.desktop.in',
+  input: 'io.github.aayush010904.Cadence.desktop.in',
   output: '@0@.desktop'.format(app_id),
   configuration: data_conf,
   install: true,
@@ -10,7 +10,7 @@ desktop_file = configure_file(
 )
 
 metainfo_file = configure_file(
-  input: 'io.github.cadence_music.Cadence.metainfo.xml.in',
+  input: 'io.github.aayush010904.Cadence.metainfo.xml.in',
   output: '@0@.metainfo.xml'.format(app_id),
   configuration: data_conf,
   install: true,
@@ -18,18 +18,18 @@ metainfo_file = configure_file(
 )
 
 install_data(
-  'io.github.cadence_music.Cadence.gschema.xml',
+  'io.github.aayush010904.Cadence.gschema.xml',
   install_dir: get_option('datadir') / 'glib-2.0' / 'schemas',
 )
 
 install_data(
-  'icons/hicolor/scalable/apps/io.github.cadence_music.Cadence.svg',
+  'icons/hicolor/scalable/apps/io.github.aayush010904.Cadence.svg',
   install_dir: get_option('datadir') / 'icons' / 'hicolor' / 'scalable' / 'apps',
 )
 
 gnome.compile_schemas(
   build_by_default: true,
-  depend_files: files('io.github.cadence_music.Cadence.gschema.xml'),
+  depend_files: files('io.github.aayush010904.Cadence.gschema.xml'),
 )
 
 gnome.compile_resources(

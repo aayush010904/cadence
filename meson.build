@@ -10,7 +10,7 @@ python = import('python')
 
 py_installation = python.find_installation('python3')
 
-app_id = 'io.github.cadence_music.Cadence'
+app_id = 'io.github.aayush010904.Cadence'
 pkgdatadir = get_option('prefix') / get_option('datadir') / meson.project_name()
 localedir = get_option('prefix') / get_option('localedir')
 

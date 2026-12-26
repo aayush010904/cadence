@@ -47,8 +47,8 @@ from cadence.ui.dialogs.preferences import PreferencesDialog
 from cadence.ui.theme import ThemeManager
 from cadence.ui.window import CadenceWindow
 
-APP_ID = "io.github.cadence_music.Cadence"
-RESOURCE_PREFIX = "/io/github/cadence_music/Cadence"
+APP_ID = "io.github.aayush010904.Cadence"
+RESOURCE_PREFIX = "/io/github/aayush010904/Cadence"
 
 logger = logging.getLogger("cadence.main")
 

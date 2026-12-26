@@ -1,0 +1,586 @@
+{
+  "version": 1,
+  "historyId": "371647f5-da69-4944-8ebd-a56e9330a91d",
+  "currentRevision": "168fae17-7bb5-4386-b292-14d83ac749a7",
+  "pendingChanges": false,
+  "files": {
+    "AGENTS.md": {
+      "hash": "97553e61c526a0958e8fc333a25b3b87cc81796a820b9dd40a32b1581fc31013",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/97/97553e61c526a0958e8fc333a25b3b87cc81796a820b9dd40a32b1581fc31013"
+    },
+    "CLAUDE.md": {
+      "hash": "97553e61c526a0958e8fc333a25b3b87cc81796a820b9dd40a32b1581fc31013",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/97/97553e61c526a0958e8fc333a25b3b87cc81796a820b9dd40a32b1581fc31013"
+    },
+    "assets/cadence-icon.svg": {
+      "hash": "510041d58dadbaf73e99cde75a584d989fa6a9586d147a69e9dcd30e87b2010c",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/51/510041d58dadbaf73e99cde75a584d989fa6a9586d147a69e9dcd30e87b2010c"
+    },
+    "assets/preview-album.png": {
+      "hash": "479dff0bb581121b2c46626ef4f42e50170b71ed45cb9d9073c40032de865565",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/47/479dff0bb581121b2c46626ef4f42e50170b71ed45cb9d9073c40032de865565"
+    },
+    "assets/preview-artist.png": {
+      "hash": "06eb2f3a4e9dbae6e5bd27b4726265e5932c75907e5573b7f51d84a410aa2ecf",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/06/06eb2f3a4e9dbae6e5bd27b4726265e5932c75907e5573b7f51d84a410aa2ecf"
+    },
+    "assets/preview-home.png": {
+      "hash": "46dd4e8e2573704d902ae7ebad3aa8ff2ade8e13bbdd442bb2bdf445985f88ec",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/46/46dd4e8e2573704d902ae7ebad3aa8ff2ade8e13bbdd442bb2bdf445985f88ec"
+    },
+    "assets/preview-light.png": {
+      "hash": "b274a643afb80feda27f14affa52bb801516702539ab47a662021d6b9f385e9a",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/b2/b274a643afb80feda27f14affa52bb801516702539ab47a662021d6b9f385e9a"
+    },
+    "assets/preview-now-playing.png": {
+      "hash": "1f0d6e65399178719e1d3dc1058752e13b25896c28a46b8bdc2bf1cc2d9301f5",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/1f/1f0d6e65399178719e1d3dc1058752e13b25896c28a46b8bdc2bf1cc2d9301f5"
+    },
+    "compositions/albums.html": {
+      "hash": "93291100c6b5980300309a755d72c06945737faa5b202703469a1cef18148945",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/93/93291100c6b5980300309a755d72c06945737faa5b202703469a1cef18148945"
+    },
+    "compositions/beats.html": {
+      "hash": "5ff6382ec77035d21f14213af380f773f31bbb746464445f7eb90f1ad4e03576",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/5f/5ff6382ec77035d21f14213af380f773f31bbb746464445f7eb90f1ad4e03576"
+    },
+    "compositions/endcard.html": {
+      "hash": "04eec363a9a2f0601f0db173a13f969111f6e3f625d6c4a537503b0bd52bc1ab",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/04/04eec363a9a2f0601f0db173a13f969111f6e3f625d6c4a537503b0bd52bc1ab"
+    },
+    "compositions/hook.html": {
+      "hash": "479405fc48b8514df08337a3c8386e8e96d6b64956fb56c654ad601fb9a80ba2",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/47/479405fc48b8514df08337a3c8386e8e96d6b64956fb56c654ad601fb9a80ba2"
+    },
+    "compositions/nowplaying.html": {
+      "hash": "c6a646037f80c0f25fe630cab71214b2393acf019800eb7f5158ba51194033e4",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/c6/c6a646037f80c0f25fe630cab71214b2393acf019800eb7f5158ba51194033e4"
+    },
+    "compositions/themeflip.html": {
+      "hash": "ed373ae7d013380be47b3f4d0feced984685167ae28ce426a03853f76e3dd1e5",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/ed/ed373ae7d013380be47b3f4d0feced984685167ae28ce426a03853f76e3dd1e5"
+    },
+    "generate_audio.py": {
+      "hash": "346784902c6111cfad32651c1885b5e1a9d566b5a5d95de5b47dbd6872dd0a70",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/34/346784902c6111cfad32651c1885b5e1a9d566b5a5d95de5b47dbd6872dd0a70"
+    },
+    "hyperframes.json": {
+      "hash": "35a6d4ea79ebe911f0d81705f7aace5d8ff0316b745b0311d56af50c9c237cb7",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/35/35a6d4ea79ebe911f0d81705f7aace5d8ff0316b745b0311d56af50c9c237cb7"
+    },
+    "index.html": {
+      "hash": "96fda80baf65274b0eedfbcf4b14bfebd311bbbb9aa32dd1a92b7adc33262435",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/96/96fda80baf65274b0eedfbcf4b14bfebd311bbbb9aa32dd1a92b7adc33262435"
+    },
+    "meta.json": {
+      "hash": "c55759913d295b961a5877d46a2f509d3bd7b8dcc060d949f2681699615c65ef",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/c5/c55759913d295b961a5877d46a2f509d3bd7b8dcc060d949f2681699615c65ef"
+    },
+    "package.json": {
+      "hash": "7fb16ce154a4cee30ef706e90b318e39a693f6991499a6a74afa4a370e0aa932",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/7f/7fb16ce154a4cee30ef706e90b318e39a693f6991499a6a74afa4a370e0aa932"
+    },
+    "assets/soundtrack.wav": {
+      "hash": "d53990dbda95d4a3106a0f45132cad2c1a3271328af93d4a082a55fb3ed1e826",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/d5/d53990dbda95d4a3106a0f45132cad2c1a3271328af93d4a082a55fb3ed1e826"
+    },
+    "snapshots/contact-sheet-1.jpg": {
+      "hash": "8f79f890a842df4f35b55762e66a02eee3da1b56e398c04b4ddfebb4ac4e4f49",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/8f/8f79f890a842df4f35b55762e66a02eee3da1b56e398c04b4ddfebb4ac4e4f49"
+    },
+    "snapshots/contact-sheet-2.jpg": {
+      "hash": "f121980b6f736594d8dc9efced0a23f35183220f4a0177ad4ab3f78c3c8a467e",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/f1/f121980b6f736594d8dc9efced0a23f35183220f4a0177ad4ab3f78c3c8a467e"
+    },
+    "snapshots/frame-00-at-0s.png": {
+      "hash": "0d762101e908142f5bd6859a6add2eabffafcb3c64c6539ad194eee3f72f5873",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/0d/0d762101e908142f5bd6859a6add2eabffafcb3c64c6539ad194eee3f72f5873"
+    },
+    "snapshots/frame-01-at-1.6s.png": {
+      "hash": "965e2e021b256e4900eacd5c418915895f7f670a57314be653af2f22bb6dfd39",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/96/965e2e021b256e4900eacd5c418915895f7f670a57314be653af2f22bb6dfd39"
+    },
+    "snapshots/frame-02-at-3.4s.png": {
+      "hash": "f59fa665a6a6eaed2d6d517bdd5a7e18e025457bd0023f6e2b27b1773ac44860",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/f5/f59fa665a6a6eaed2d6d517bdd5a7e18e025457bd0023f6e2b27b1773ac44860"
+    },
+    "snapshots/frame-03-at-5.8s.png": {
+      "hash": "7317d779f7db1aab8d7b8658f4494e5274ccf1369254dfd415654e40f7be192d",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/73/7317d779f7db1aab8d7b8658f4494e5274ccf1369254dfd415654e40f7be192d"
+    },
+    "snapshots/frame-04-at-9.85s.png": {
+      "hash": "25204687fd559b748b1d2b5622759fd4a7986ffef01f5aaf8e2e2c95b3458e7b",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/25/25204687fd559b748b1d2b5622759fd4a7986ffef01f5aaf8e2e2c95b3458e7b"
+    },
+    "snapshots/frame-05-at-10.8s.png": {
+      "hash": "6fd0573bf541f8f4a3724abd0aafaa0050a3214dc3d472cfe5f688f58e07f616",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/6f/6fd0573bf541f8f4a3724abd0aafaa0050a3214dc3d472cfe5f688f58e07f616"
+    },
+    "snapshots/frame-06-at-13.2s.png": {
+      "hash": "d6ff1284dc54d917f2a740d765ae48c0a8a67ad505b446bea414877b9d97a0fd",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/d6/d6ff1284dc54d917f2a740d765ae48c0a8a67ad505b446bea414877b9d97a0fd"
+    },
+    "snapshots/frame-07-at-16.1s.png": {
+      "hash": "9088b0f372d8ec3623061a2661f0eb540f5d2ad7681573afaf4ded7ea4183921",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/90/9088b0f372d8ec3623061a2661f0eb540f5d2ad7681573afaf4ded7ea4183921"
+    },
+    "snapshots/frame-08-at-19s.png": {
+      "hash": "4810bf8bd6dce82b08ca6c72b04f087020a0bf788e2b9065c79e650326c089e1",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/48/4810bf8bd6dce82b08ca6c72b04f087020a0bf788e2b9065c79e650326c089e1"
+    },
+    "snapshots/frame-09-at-19.75s.png": {
+      "hash": "4810bf8bd6dce82b08ca6c72b04f087020a0bf788e2b9065c79e650326c089e1",
+      "content": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/48/4810bf8bd6dce82b08ca6c72b04f087020a0bf788e2b9065c79e650326c089e1"
+    }
+  },
+  "revisions": {
+    "17a5adba-ad2d-4164-9bf4-6af0e75db139": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1798172969618,
+      "endedAt": 1798172969623,
+      "files": {
+        "compositions/albums.html": {
+          "before": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/32/324002cef0073e697aa5f8e2c5fc5f25023396d7e0428aee855b0031d3860d76",
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/93/93291100c6b5980300309a755d72c06945737faa5b202703469a1cef18148945"
+        },
+        "compositions/beats.html": {
+          "before": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/78/783ebbaa81be50b612fbcaf43aae7f9807bc8289b205af9286d93ea2b60b9692",
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/5f/5ff6382ec77035d21f14213af380f773f31bbb746464445f7eb90f1ad4e03576"
+        },
+        "compositions/endcard.html": {
+          "before": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/1d/1dc27144896ae911d5d386aa94db76df70d992135f1b6078cb26d242c957ae85",
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/04/04eec363a9a2f0601f0db173a13f969111f6e3f625d6c4a537503b0bd52bc1ab"
+        },
+        "compositions/hook.html": {
+          "before": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/69/693e04ad5eac4a2b193d6aff7e32136e8026d896239b34f95acbaf0f902df19b",
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/47/479405fc48b8514df08337a3c8386e8e96d6b64956fb56c654ad601fb9a80ba2"
+        },
+        "compositions/nowplaying.html": {
+          "before": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/e7/e72be78785578354a3740c4d9805fe569fa1083805a8070228c671becc315fee",
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/65/657fa17e4c7959d5c06f60905057de0a98f9dc484c51634c92139b71b596a3ec"
+        },
+        "compositions/themeflip.html": {
+          "before": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/6d/6d723e062b1323bd908543a91329c5523e18f6e6c4a1ac37faa5cb9152275128",
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/c6/c6d25d1b9aef70f4aed8c93c7bd83312ac52a489630a5f8b85ccdb0b4fa4de7f"
+        },
+        "index.html": {
+          "before": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/c3/c34550f1311587a9ef0304343b19a5c417cc4823b4fbb02c2a805e8a92b63831",
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/96/96fda80baf65274b0eedfbcf4b14bfebd311bbbb9aa32dd1a92b7adc33262435"
+        }
+      }
+    },
+    "168fae17-7bb5-4386-b292-14d83ac749a7": {
+      "actor": {
+        "kind": "outside",
+        "name": "Outside"
+      },
+      "label": "Changed outside the app",
+      "startedAt": 1798173024080,
+      "endedAt": 1798173024101,
+      "files": {
+        "compositions/nowplaying.html": {
+          "before": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/65/657fa17e4c7959d5c06f60905057de0a98f9dc484c51634c92139b71b596a3ec",
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/c6/c6a646037f80c0f25fe630cab71214b2393acf019800eb7f5158ba51194033e4"
+        },
+        "compositions/themeflip.html": {
+          "before": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/c6/c6d25d1b9aef70f4aed8c93c7bd83312ac52a489630a5f8b85ccdb0b4fa4de7f",
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/ed/ed373ae7d013380be47b3f4d0feced984685167ae28ce426a03853f76e3dd1e5"
+        },
+        "snapshots/contact-sheet-1.jpg": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/8f/8f79f890a842df4f35b55762e66a02eee3da1b56e398c04b4ddfebb4ac4e4f49"
+        },
+        "snapshots/contact-sheet-2.jpg": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/f1/f121980b6f736594d8dc9efced0a23f35183220f4a0177ad4ab3f78c3c8a467e"
+        },
+        "snapshots/frame-00-at-0s.png": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/0d/0d762101e908142f5bd6859a6add2eabffafcb3c64c6539ad194eee3f72f5873"
+        },
+        "snapshots/frame-01-at-1.6s.png": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/96/965e2e021b256e4900eacd5c418915895f7f670a57314be653af2f22bb6dfd39"
+        },
+        "snapshots/frame-02-at-3.4s.png": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/f5/f59fa665a6a6eaed2d6d517bdd5a7e18e025457bd0023f6e2b27b1773ac44860"
+        },
+        "snapshots/frame-03-at-5.8s.png": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/73/7317d779f7db1aab8d7b8658f4494e5274ccf1369254dfd415654e40f7be192d"
+        },
+        "snapshots/frame-04-at-9.85s.png": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/25/25204687fd559b748b1d2b5622759fd4a7986ffef01f5aaf8e2e2c95b3458e7b"
+        },
+        "snapshots/frame-05-at-10.8s.png": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/6f/6fd0573bf541f8f4a3724abd0aafaa0050a3214dc3d472cfe5f688f58e07f616"
+        },
+        "snapshots/frame-06-at-13.2s.png": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/d6/d6ff1284dc54d917f2a740d765ae48c0a8a67ad505b446bea414877b9d97a0fd"
+        },
+        "snapshots/frame-07-at-16.1s.png": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/90/9088b0f372d8ec3623061a2661f0eb540f5d2ad7681573afaf4ded7ea4183921"
+        },
+        "snapshots/frame-08-at-19s.png": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/48/4810bf8bd6dce82b08ca6c72b04f087020a0bf788e2b9065c79e650326c089e1"
+        },
+        "snapshots/frame-09-at-19.75s.png": {
+          "before": null,
+          "after": "/home/thespian/.cache/hyperframes/history/371647f5-da69-4944-8ebd-a56e9330a91d/blobs/48/4810bf8bd6dce82b08ca6c72b04f087020a0bf788e2b9065c79e650326c089e1"
+        }
+      }
+    }
+  },
+  "checks": {
+    "latest": {
+      "revision": "168fae17-7bb5-4386-b292-14d83ac749a7",
+      "id": "45c51dff-0acf-49af-97df-8255e72b3851"
+    },
+    "revisions": {
+      "17a5adba-ad2d-4164-9bf4-6af0e75db139": [
+        {
+          "id": "cd4d7ed6-bfba-4326-ac05-d207cd1e84e0",
+          "scope": "project",
+          "metadata": {
+            "ok": true,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1798172973948,
+          "contentHash": "d762d70b047493b8fd3b100333f0d902c0f1357346290ea239c80c80000e08a9",
+          "revision": "17a5adba-ad2d-4164-9bf4-6af0e75db139",
+          "inputFingerprint": "c8c1e67bc714efbbdcfc0dd8bf4ac1c4cdd3f47709aa960b9b2edac2d5ccc762",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision",
+          "status": "cleaned",
+          "cleanedAfterRender": "fbfaf182-55e6-42f3-9d67-f3802c618ee1"
+        }
+      ],
+      "168fae17-7bb5-4386-b292-14d83ac749a7": [
+        {
+          "id": "45c51dff-0acf-49af-97df-8255e72b3851",
+          "scope": "project",
+          "report": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/.hyperframes/artifacts/checks/45c51dff-0acf-49af-97df-8255e72b3851.json",
+          "metadata": {
+            "ok": true,
+            "browserSkipped": false,
+            "options": {
+              "samples": 9,
+              "atTransitions": false,
+              "maxIssues": 80,
+              "collapseStatic": true,
+              "tolerance": 2,
+              "timeout": 45000,
+              "cache": true,
+              "contrast": true,
+              "craft": true,
+              "strict": false,
+              "snapshots": false,
+              "safeZones": [
+                "tiktok",
+                "reels",
+                "shorts"
+              ],
+              "browserGpuMode": "auto",
+              "includeUnmounted": false
+            }
+          },
+          "createdAt": 1798173028512,
+          "contentHash": "d762d70b047493b8fd3b100333f0d902c0f1357346290ea239c80c80000e08a9",
+          "revision": "168fae17-7bb5-4386-b292-14d83ac749a7",
+          "inputFingerprint": "0119943c1861febd408c69d0feee6a7a4aaafe94274e65ae4882600af715f30a",
+          "inputScope": "local-project-files",
+          "attribution": "recorded-revision"
+        }
+      ]
+    },
+    "unversioned": [
+      {
+        "id": "7c09bb9b-966e-43ab-8191-184bccdd3df9",
+        "scope": "project",
+        "report": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/.hyperframes/artifacts/checks/7c09bb9b-966e-43ab-8191-184bccdd3df9.json",
+        "metadata": {
+          "ok": false,
+          "browserSkipped": false,
+          "options": {
+            "samples": 9,
+            "atTransitions": false,
+            "maxIssues": 80,
+            "collapseStatic": true,
+            "tolerance": 2,
+            "timeout": 45000,
+            "cache": true,
+            "contrast": true,
+            "craft": true,
+            "strict": false,
+            "snapshots": false,
+            "safeZones": [
+              "tiktok",
+              "reels",
+              "shorts"
+            ],
+            "browserGpuMode": "auto",
+            "includeUnmounted": false
+          }
+        },
+        "createdAt": 1798172885312,
+        "contentHash": "96084a845a1142d417b2ba6e88c9d9fcb4fd310491b42935f197a422ead674bf",
+        "revision": null,
+        "inputFingerprint": "5de51f7d55cca9526a31cbc1be6868f1bd45dddadcb8d8575dccfb106b783675",
+        "inputScope": "local-project-files",
+        "attribution": "unversioned"
+      }
+    ]
+  },
+  "snapshots": {
+    "latest": {
+      "revision": null,
+      "id": "e8e9bb35-75bf-4ed3-ab97-7ba5e68fafc1-9"
+    },
+    "revisions": {},
+    "unversioned": [
+      {
+        "scope": "full",
+        "id": "e8e9bb35-75bf-4ed3-ab97-7ba5e68fafc1-0",
+        "image": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/snapshots/frame-00-at-0s.png",
+        "time": 0,
+        "metadata": {
+          "width": 1920,
+          "height": 1080,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798172987450,
+        "contentHash": "0d762101e908142f5bd6859a6add2eabffafcb3c64c6539ad194eee3f72f5873",
+        "revision": null,
+        "inputFingerprint": "c8c1e67bc714efbbdcfc0dd8bf4ac1c4cdd3f47709aa960b9b2edac2d5ccc762",
+        "inputScope": "local-project-files",
+        "attribution": "inputs-changed"
+      },
+      {
+        "scope": "full",
+        "id": "e8e9bb35-75bf-4ed3-ab97-7ba5e68fafc1-1",
+        "image": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/snapshots/frame-01-at-1.6s.png",
+        "time": 1.6,
+        "metadata": {
+          "width": 1920,
+          "height": 1080,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798172987450,
+        "contentHash": "965e2e021b256e4900eacd5c418915895f7f670a57314be653af2f22bb6dfd39",
+        "revision": null,
+        "inputFingerprint": "c8c1e67bc714efbbdcfc0dd8bf4ac1c4cdd3f47709aa960b9b2edac2d5ccc762",
+        "inputScope": "local-project-files",
+        "attribution": "inputs-changed"
+      },
+      {
+        "scope": "full",
+        "id": "e8e9bb35-75bf-4ed3-ab97-7ba5e68fafc1-2",
+        "image": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/snapshots/frame-02-at-3.4s.png",
+        "time": 3.4,
+        "metadata": {
+          "width": 1920,
+          "height": 1080,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798172987450,
+        "contentHash": "f59fa665a6a6eaed2d6d517bdd5a7e18e025457bd0023f6e2b27b1773ac44860",
+        "revision": null,
+        "inputFingerprint": "c8c1e67bc714efbbdcfc0dd8bf4ac1c4cdd3f47709aa960b9b2edac2d5ccc762",
+        "inputScope": "local-project-files",
+        "attribution": "inputs-changed"
+      },
+      {
+        "scope": "full",
+        "id": "e8e9bb35-75bf-4ed3-ab97-7ba5e68fafc1-3",
+        "image": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/snapshots/frame-03-at-5.8s.png",
+        "time": 5.8,
+        "metadata": {
+          "width": 1920,
+          "height": 1080,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798172987450,
+        "contentHash": "7317d779f7db1aab8d7b8658f4494e5274ccf1369254dfd415654e40f7be192d",
+        "revision": null,
+        "inputFingerprint": "c8c1e67bc714efbbdcfc0dd8bf4ac1c4cdd3f47709aa960b9b2edac2d5ccc762",
+        "inputScope": "local-project-files",
+        "attribution": "inputs-changed"
+      },
+      {
+        "scope": "full",
+        "id": "e8e9bb35-75bf-4ed3-ab97-7ba5e68fafc1-4",
+        "image": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/snapshots/frame-04-at-9.85s.png",
+        "time": 9.85,
+        "metadata": {
+          "width": 1920,
+          "height": 1080,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798172987450,
+        "contentHash": "25204687fd559b748b1d2b5622759fd4a7986ffef01f5aaf8e2e2c95b3458e7b",
+        "revision": null,
+        "inputFingerprint": "c8c1e67bc714efbbdcfc0dd8bf4ac1c4cdd3f47709aa960b9b2edac2d5ccc762",
+        "inputScope": "local-project-files",
+        "attribution": "inputs-changed"
+      },
+      {
+        "scope": "full",
+        "id": "e8e9bb35-75bf-4ed3-ab97-7ba5e68fafc1-5",
+        "image": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/snapshots/frame-05-at-10.8s.png",
+        "time": 10.8,
+        "metadata": {
+          "width": 1920,
+          "height": 1080,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798172987450,
+        "contentHash": "6fd0573bf541f8f4a3724abd0aafaa0050a3214dc3d472cfe5f688f58e07f616",
+        "revision": null,
+        "inputFingerprint": "c8c1e67bc714efbbdcfc0dd8bf4ac1c4cdd3f47709aa960b9b2edac2d5ccc762",
+        "inputScope": "local-project-files",
+        "attribution": "inputs-changed"
+      },
+      {
+        "scope": "full",
+        "id": "e8e9bb35-75bf-4ed3-ab97-7ba5e68fafc1-6",
+        "image": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/snapshots/frame-06-at-13.2s.png",
+        "time": 13.2,
+        "metadata": {
+          "width": 1920,
+          "height": 1080,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798172987450,
+        "contentHash": "d6ff1284dc54d917f2a740d765ae48c0a8a67ad505b446bea414877b9d97a0fd",
+        "revision": null,
+        "inputFingerprint": "c8c1e67bc714efbbdcfc0dd8bf4ac1c4cdd3f47709aa960b9b2edac2d5ccc762",
+        "inputScope": "local-project-files",
+        "attribution": "inputs-changed"
+      },
+      {
+        "scope": "full",
+        "id": "e8e9bb35-75bf-4ed3-ab97-7ba5e68fafc1-7",
+        "image": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/snapshots/frame-07-at-16.1s.png",
+        "time": 16.1,
+        "metadata": {
+          "width": 1920,
+          "height": 1080,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798172987450,
+        "contentHash": "9088b0f372d8ec3623061a2661f0eb540f5d2ad7681573afaf4ded7ea4183921",
+        "revision": null,
+        "inputFingerprint": "c8c1e67bc714efbbdcfc0dd8bf4ac1c4cdd3f47709aa960b9b2edac2d5ccc762",
+        "inputScope": "local-project-files",
+        "attribution": "inputs-changed"
+      },
+      {
+        "scope": "full",
+        "id": "e8e9bb35-75bf-4ed3-ab97-7ba5e68fafc1-8",
+        "image": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/snapshots/frame-08-at-19s.png",
+        "time": 19,
+        "metadata": {
+          "width": 1920,
+          "height": 1080,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798172987450,
+        "contentHash": "4810bf8bd6dce82b08ca6c72b04f087020a0bf788e2b9065c79e650326c089e1",
+        "revision": null,
+        "inputFingerprint": "c8c1e67bc714efbbdcfc0dd8bf4ac1c4cdd3f47709aa960b9b2edac2d5ccc762",
+        "inputScope": "local-project-files",
+        "attribution": "inputs-changed"
+      },
+      {
+        "scope": "full",
+        "id": "e8e9bb35-75bf-4ed3-ab97-7ba5e68fafc1-9",
+        "image": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/snapshots/frame-09-at-19.75s.png",
+        "time": 19.75,
+        "metadata": {
+          "width": 1920,
+          "height": 1080,
+          "zoomScale": 1,
+          "browserGpuMode": "auto",
+          "warnings": [],
+          "partial": false
+        },
+        "createdAt": 1798172987450,
+        "contentHash": "4810bf8bd6dce82b08ca6c72b04f087020a0bf788e2b9065c79e650326c089e1",
+        "revision": null,
+        "inputFingerprint": "c8c1e67bc714efbbdcfc0dd8bf4ac1c4cdd3f47709aa960b9b2edac2d5ccc762",
+        "inputScope": "local-project-files",
+        "attribution": "inputs-changed"
+      }
+    ]
+  },
+  "renders": {
+    "latest": {
+      "id": "fbfaf182-55e6-42f3-9d67-f3802c618ee1",
+      "completedAt": 1798173048284,
+      "output": "/home/thespian/Desktop/Gnome-music/cadence-launch-film/cadence-launch.mp4",
+      "status": "completed",
+      "revision": "168fae17-7bb5-4386-b292-14d83ac749a7"
+    },
+    "retainedRevisions": [
+      "168fae17-7bb5-4386-b292-14d83ac749a7"
+    ]
+  },
+  "pendingArtifactCleanup": []
+}

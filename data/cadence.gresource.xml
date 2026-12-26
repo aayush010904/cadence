@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <gresources>
-  <gresource prefix="/io/github/cadence_music/Cadence">
+  <gresource prefix="/io/github/aayush010904/Cadence">
     <file>style.css</file>
-    <file alias="icons/scalable/apps/io.github.cadence_music.Cadence.svg">icons/hicolor/scalable/apps/io.github.cadence_music.Cadence.svg</file>
+    <file alias="icons/scalable/apps/io.github.aayush010904.Cadence.svg">icons/hicolor/scalable/apps/io.github.aayush010904.Cadence.svg</file>
   </gresource>
 </gresources>

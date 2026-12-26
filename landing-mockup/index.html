@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cadence — Native YouTube Music for Linux</title>
+  <meta name="description" content="A native, privacy-first Linux desktop client for YouTube Music built with GTK4, Libadwaita, and GStreamer." />
+  <meta name="theme-color" content="#000000" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="index.html">
+        <img src="../data/icons/hicolor/scalable/apps/io.github.cadence_music.Cadence.svg" width="24" height="24" alt="" />
+        <span>Cadence</span>
+      </a>
+
+      <nav class="nav" aria-label="Primary">
+        <a class="nav-link" href="#discover">Discover</a>
+        <a class="nav-link" href="#themes">Appearance</a>
+        <a class="nav-link" href="#privacy">Privacy</a>
+        <a class="nav-link" href="download.html">Download</a>
+      </nav>
+
+      <div class="header-actions">
+        <button class="icon-btn" type="button" data-theme-toggle aria-label="Switch to light theme" aria-pressed="false">
+          <svg class="icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+          </svg>
+          <svg class="icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4" />
+            <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+          </svg>
+        </button>
+        <a class="btn btn-primary btn-sm" href="download.html">Download</a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero">
+      <div class="container">
+        <p class="hero-kicker">Cadence</p>
+        <h1>YouTube Music, finally native.</h1>
+        <p class="hero-lead">Built with GTK4, Libadwaita, and GStreamer for a fast, quiet Linux desktop experience.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="download.html">Download v0.1.0</a>
+          <a class="link-arrow" href="https://github.com/aayush010904/cadence">View on GitHub</a>
+        </div>
+      </div>
+
+      <div class="container-wide hero-stage">
+        <img class="stage-image" src="../assets/preview-now-playing.png" width="1200" height="760"
+          alt="Cadence Now Playing view with ambient artwork backdrop and synced lyrics" />
+      </div>
+    </section>
+
+    <section class="band band-alt" id="discover">
+      <div class="container-wide">
+        <div class="split">
+          <div class="split-copy">
+            <h2>Everything you love. None of the browser.</h2>
+            <p>Mood filter pills load playlists right on Home. Crisp 2x HiDPI shelves, Quick Picks, and direct Artist and Album navigation stay fast at every window size.</p>
+          </div>
+          <div class="split-media">
+            <img src="../assets/preview-home.png" width="1200" height="760" loading="lazy"
+              alt="Cadence Home feed in dark mode with mood filter pills and quick picks" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="themes">
+      <div class="container-wide">
+        <div class="showcase-head">
+          <h2>Feels right in light, dark, or pure black.</h2>
+          <p>Follow your system theme, switch to Adwaita Light, or drop into OLED True Black (#000000) with WCAG-clamped dynamic artwork accents.</p>
+          <div class="showcase-controls">
+            <div class="segmented" role="group" aria-label="App theme preview">
+              <button class="seg-btn" type="button" data-preview-btn aria-pressed="true"
+                data-src="../assets/preview-now-playing.png"
+                data-alt="Cadence Now Playing view with ambient artwork backdrop and synced lyrics"
+                data-caption="Now Playing — Full-bleed ambient artwork backdrop, uncropped cover art, and click-to-seek synced lyrics.">
+                Now Playing
+              </button>
+              <button class="seg-btn" type="button" data-preview-btn aria-pressed="false"
+                data-src="../assets/preview-home.png"
+                data-alt="Cadence Home feed in dark mode"
+                data-caption="Dark Mode — Quiet tonal surfaces with in-place mood filter pills and crisp 2x HiDPI shelves.">
+                Dark
+              </button>
+              <button class="seg-btn" type="button" data-preview-btn aria-pressed="false"
+                data-src="../assets/preview-light.png"
+                data-alt="Cadence Home feed in Adwaita Light mode"
+                data-caption="Adwaita Light — Adaptive light surfaces with dynamic artwork accent extraction.">
+                Light
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="showcase-frame">
+          <img class="stage-image" data-preview-img src="../assets/preview-now-playing.png" width="1200" height="760" loading="lazy"
+            alt="Cadence Now Playing view with ambient artwork backdrop and synced lyrics" />
+          <p class="showcase-caption" data-preview-caption>
+            Now Playing — Full-bleed ambient artwork backdrop, uncropped cover art, and click-to-seek synced lyrics.
+          </p>
+        </div>
+      </div>
+    </section>
+
+    <section class="band band-alt">
+      <div class="container-wide">
+        <div class="showcase-head">
+          <h2>Designed around the album.</h2>
+          <p>Clean typography, generous artwork, and direct controls for Shuffle, Radio, and Subscribe.</p>
+        </div>
+
+        <div class="gallery-pair">
+          <figure class="gallery-item">
+            <img src="../assets/preview-artist.png" width="1200" height="760" loading="lazy"
+              alt="Cadence Artist view with portrait and discography" />
+            <figcaption><strong>Artist View.</strong> Portrait header, audience metadata, and full discography.</figcaption>
+          </figure>
+          <figure class="gallery-item">
+            <img src="../assets/preview-album.png" width="1200" height="760" loading="lazy"
+              alt="Cadence Album view with centered ambient hero and tracklist" />
+            <figcaption><strong>Album View.</strong> Centered ambient hero with circular controls and numbered tracklist.</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <section class="band" id="privacy">
+      <div class="container">
+        <div class="showcase-head">
+          <h2>Fast by engine. Private by default.</h2>
+          <p>Native integration across GNOME, KDE Plasma, Hyprland, Sway, XFCE, Cinnamon, and COSMIC.</p>
+        </div>
+
+        <div class="specs-grid">
+          <div class="spec-item">
+            <span class="spec-value">playbin3</span>
+            <span class="spec-label">GStreamer audio</span>
+            <p class="spec-desc">2-track lookahead prefetch, gapless transitions, and automatic HTTP 403 stream refresh.</p>
+          </div>
+          <div class="spec-item">
+            <span class="spec-value">0</span>
+            <span class="spec-label">Telemetry</span>
+            <p class="spec-desc">No analytics, crash reporting, or update checks. LRCLIB and ListenBrainz are opt-in.</p>
+          </div>
+          <div class="spec-item">
+            <span class="spec-value">85–140%</span>
+            <span class="spec-label">Interface scaling</span>
+            <p class="spec-desc">Per-app zoom and Compact density, plus pinned offline downloads and LRU auto-cache.</p>
+          </div>
+          <div class="spec-item">
+            <span class="spec-value">libsecret</span>
+            <span class="spec-label">Keyring storage</span>
+            <p class="spec-desc">Credentials live in GNOME Keyring or KWallet with 0700/0600 XDG storage permissions.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="band band-alt">
+      <div class="container cta-center">
+        <h2>Ready when you are.</h2>
+        <p>Install Cadence v0.1.0 to your app menu without root, or build the included Flatpak.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="download.html">Download v0.1.0</a>
+          <a class="link-arrow" href="https://github.com/aayush010904/cadence/releases/tag/v0.1.0">Release notes</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p style="margin: 0;">Cadence by Aayush Chauhan &middot; GPL-3.0-or-later</p>
+      <div class="footer-links">
+        <a href="download.html">Download</a>
+        <a href="https://github.com/aayush010904/cadence">GitHub</a>
+        <a href="https://github.com/aayush010904/cadence/issues">Issues</a>
+        <a href="https://github.com/aayush010904/cadence/blob/main/LICENSE">License</a>
+      </div>
+    </div>
+  </footer>
+</body>
+</html>

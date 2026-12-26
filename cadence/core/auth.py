@@ -45,7 +45,7 @@ _SENSITIVE_COOKIE_NAMES = frozenset(
         "LOGIN_INFO",
     }
 )
-_SECRET_SCHEMA_ID = "io.github.cadence_music.Cadence"
+_SECRET_SCHEMA_ID = "io.github.aayush010904.Cadence"
 
 _EPHEMERAL_LOCK = threading.Lock()
 _EPHEMERAL_PATHS: set[Path] = set()

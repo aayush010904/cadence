@@ -1,0 +1,130 @@
+<template>
+  <style>
+    #root {
+      position: absolute;
+      inset: 0;
+      background: #000000;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      font-family: "Inter", sans-serif;
+      overflow: hidden;
+    }
+    .end-glow {
+      position: absolute;
+      width: 980px;
+      height: 540px;
+      left: 470px;
+      top: 250px;
+      border-radius: 999px;
+      background: radial-gradient(ellipse at center, rgba(225, 29, 72, 0.25) 0%, rgba(129, 61, 156, 0.1) 46%, rgba(0, 0, 0, 0) 74%);
+      pointer-events: none;
+    }
+    .end-lockup {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 32px;
+    }
+    .end-icon {
+      width: 128px;
+      height: 128px;
+      display: block;
+      filter: drop-shadow(0 18px 38px rgba(225, 29, 72, 0.36));
+    }
+    .end-wordmark {
+      font-size: 114px;
+      font-weight: 700;
+      letter-spacing: -0.048em;
+      color: #f5f5f7;
+      line-height: 1;
+    }
+    .end-tagline {
+      position: relative;
+      z-index: 2;
+      margin-top: 28px;
+      font-size: 34px;
+      font-weight: 400;
+      letter-spacing: -0.015em;
+      color: #a1a1a6;
+    }
+    .end-cta-row {
+      position: relative;
+      z-index: 2;
+      margin-top: 46px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+    .end-pill {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 66px;
+      padding: 0 42px;
+      border-radius: 999px;
+      background: var(--accentColor, #ff2d55);
+      color: #ffffff;
+      font-size: 30px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+    .end-urls {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 28px;
+      color: #e4e1e7;
+    }
+    .end-url-muted {
+      color: #8e8e93;
+    }
+  </style>
+
+  <div id="root" data-composition-id="endcard" data-width="1920" data-height="1080">
+    <div id="end-glow" class="end-glow" data-layout-ignore></div>
+
+    <div class="end-lockup">
+      <img id="end-icon" class="end-icon" src="assets/cadence-icon.svg" alt="" />
+      <div id="end-wordmark" class="end-wordmark" data-var-text="productName">Cadence</div>
+    </div>
+
+    <div id="end-tagline" class="end-tagline">YouTube Music, native to Linux. GPL-3.0.</div>
+
+    <div id="end-cta" class="end-cta-row">
+      <div class="end-pill">Download v0.1.0</div>
+      <div class="end-urls">
+        <span data-var-text="repoUrl">github.com/aayush010904/cadence</span>
+        <span class="end-url-muted" data-var-text="siteUrl">aayush010904.github.io/cadence</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const tl = gsap.timeline({ paused: true });
+
+    tl.fromTo("#end-glow", { opacity: 0, scale: 0.75 }, { opacity: 1, scale: 1, duration: 0.9, ease: "expo.out" }, 0);
+    tl.fromTo(
+      "#end-icon",
+      { opacity: 0, scale: 0.65, filter: "blur(8px)" },
+      { opacity: 1, scale: 1, filter: "blur(0px)", duration: 0.55, ease: "expo.out" },
+      0.04
+    );
+    tl.fromTo(
+      "#end-wordmark",
+      { clipPath: "inset(0 100% 0 0)", opacity: 0.2 },
+      { clipPath: "inset(0 0% 0 0)", opacity: 1, duration: 0.52, ease: "power4.out" },
+      0.28
+    );
+
+    tl.fromTo("#end-tagline", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.4, ease: "power4.out" }, 0.52);
+    tl.fromTo("#end-cta", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.44, ease: "power4.out" }, 0.72);
+
+    window.__timelines["endcard"] = tl;
+  </script>
+</template>

@@ -1,0 +1,6 @@
+Merry Christmas. I switched to YouTube Music to cut subscriptions and got sick of heavy Electron apps, so I built a native Linux client instead.
+
+Meet Cadence (GTK4 + Libadwaita): free, ad-free, no sign-in required, zero telemetry, synced lyrics, offline downloads, and light/dark/OLED themes.
+
+Code: https://github.com/aayush010904/cadence
+Site: https://aayush010904.github.io/cadence/

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("cadence.audio.mpris")
 
-MPRIS_BUS_NAME = "org.mpris.MediaPlayer2.cadence"
+MPRIS_BUS_NAME = "org.mpris.MediaPlayer2.io.github.aayush010904.Cadence"
 MPRIS_OBJECT_PATH = "/org/mpris/MediaPlayer2"
 MPRIS_ROOT_IFACE = "org.mpris.MediaPlayer2"
 MPRIS_PLAYER_IFACE = "org.mpris.MediaPlayer2.Player"
@@ -375,7 +375,7 @@ class MprisService:
                 "CanRaise": GLib.Variant("b", True),
                 "HasTrackList": GLib.Variant("b", False),
                 "Identity": GLib.Variant("s", "Cadence"),
-                "DesktopEntry": GLib.Variant("s", "io.github.cadence_music.Cadence"),
+                "DesktopEntry": GLib.Variant("s", "io.github.aayush010904.Cadence"),
                 "SupportedUriSchemes": GLib.Variant("as", ["https", "http", "file"]),
                 "SupportedMimeTypes": GLib.Variant(
                     "as",

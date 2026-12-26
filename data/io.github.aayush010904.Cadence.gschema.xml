@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="io.github.aayush010904.Cadence" path="/io/github/aayush010904/Cadence/">
+    <key name="theme-mode" type="s">
+      <choices>
+        <choice value="system"/>
+        <choice value="light"/>
+        <choice value="dark"/>
+        <choice value="oled"/>
+      </choices>
+      <default>'system'</default>
+      <summary>Color scheme and OLED mode</summary>
+      <description>Selects system, light, dark, or OLED true-black theme mode.</description>
+    </key>
+
+    <key name="ui-scale" type="s">
+      <choices>
+        <choice value="85"/>
+        <choice value="100"/>
+        <choice value="115"/>
+        <choice value="125"/>
+        <choice value="140"/>
+      </choices>
+      <default>'100'</default>
+      <summary>Interface scaling percentage</summary>
+      <description>Scales typography, artwork, and controls inside Cadence (85% to 140%).</description>
+    </key>
+
+    <key name="ui-density" type="s">
+      <choices>
+        <choice value="compact"/>
+        <choice value="default"/>
+      </choices>
+      <default>'default'</default>
+      <summary>Interface layout density</summary>
+      <description>Selects compact or default spacing for rows, cards, and navigation chrome.</description>
+    </key>
+
+    <key name="dynamic-accent" type="b">
+      <default>true</default>
+      <summary>Dynamic artwork accent</summary>
+      <description>Derive accent colors dynamically from the currently playing track artwork.</description>
+    </key>
+
+    <key name="blurred-backdrop" type="b">
+      <default>true</default>
+      <summary>Blurred artwork backdrop</summary>
+      <description>Display a blurred album artwork backdrop in the Lyrics and Now Playing view.</description>
+    </key>
+
+    <key name="audio-quality" type="s">
+      <choices>
+        <choice value="low"/>
+        <choice value="normal"/>
+        <choice value="high"/>
+        <choice value="best"/>
+      </choices>
+      <default>'best'</default>
+      <summary>Audio streaming and download quality</summary>
+      <description>Preferred audio bitrate preset for streaming and offline downloads.</description>
+    </key>
+
+    <key name="gapless-playback" type="b">
+      <default>true</default>
+      <summary>Gapless playback</summary>
+      <description>Pre-fetch the next track and hand over seamlessly before the current track finishes.</description>
+    </key>
+
+    <key name="sync-ytm-history" type="b">
+      <default>true</default>
+      <summary>Sync playback history to YouTube Music</summary>
+      <description>Report played tracks to your YouTube Music history when signed in.</description>
+    </key>
+
+    <key name="background-playback" type="b">
+      <default>false</default>
+      <summary>Background playback</summary>
+      <description>Continue audio playback in the background when the main window is closed.</description>
+    </key>
+
+    <key name="auto-cache-enabled" type="b">
+      <default>true</default>
+      <summary>Auto-cache streamed tracks</summary>
+      <description>Automatically cache streamed tracks locally for smoother replay and offline resilience.</description>
+    </key>
+
+    <key name="auto-cache-limit-mb" type="i">
+      <range min="128" max="32768"/>
+      <default>1024</default>
+      <summary>Auto-cache size limit (MiB)</summary>
+      <description>Maximum disk space in MiB used by automatically cached tracks before LRU eviction.</description>
+    </key>
+
+    <key name="lrclib-enabled" type="b">
+      <default>false</default>
+      <summary>Fetch synced lyrics from LRCLIB</summary>
+      <description>Opt-in: send track title, artist, album, and duration to lrclib.net to fetch time-synced lyrics.</description>
+    </key>
+
+    <key name="lyrics-auto-scroll" type="b">
+      <default>true</default>
+      <summary>Auto-scroll synced lyrics</summary>
+      <description>Automatically follow the currently singing line when time-synced lyrics are shown.</description>
+    </key>
+
+    <key name="listenbrainz-enabled" type="b">
+      <default>false</default>
+      <summary>Scrobble listens to ListenBrainz</summary>
+      <description>Opt-in: submit played track metadata and timestamps to api.listenbrainz.org using your token.</description>
+    </key>
+
+    <key name="volume" type="d">
+      <range min="0.0" max="1.0"/>
+      <default>1.0</default>
+      <summary>Playback volume</summary>
+      <description>Linear player output volume between 0.0 and 1.0.</description>
+    </key>
+  </schema>
+</schemalist>

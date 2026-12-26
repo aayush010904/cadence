@@ -13,7 +13,7 @@ def show_about_dialog(parent: Gtk.Widget | None = None) -> Adw.AboutDialog:
     """Present the native Adw.AboutDialog for Cadence."""
     dlg = Adw.AboutDialog()
     dlg.set_application_name("Cadence")
-    dlg.set_application_icon("io.github.cadence_music.Cadence")
+    dlg.set_application_icon("io.github.aayush010904.Cadence")
     dlg.set_version("0.1.0")
     dlg.set_developer_name("Aayush Chauhan")
     dlg.set_developers(["Aayush Chauhan"])

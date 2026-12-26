@@ -205,7 +205,7 @@ def test_compiled_gschema_contains_all_xml_keys() -> None:
     if not compiled.is_file():
         pytest.skip("build/data/gschemas.compiled not built")
 
-    xml_path = root_dir / "data" / "io.github.cadence_music.Cadence.gschema.xml"
+    xml_path = root_dir / "data" / "io.github.aayush010904.Cadence.gschema.xml"
     tree = ET.parse(xml_path)
     expected_keys = {el.attrib["name"] for el in tree.findall(".//key")}
     assert expected_keys
@@ -213,7 +213,7 @@ def test_compiled_gschema_contains_all_xml_keys() -> None:
     src = Gio.SettingsSchemaSource.new_from_directory(
         str(compiled.parent), Gio.SettingsSchemaSource.get_default(), False
     )
-    schema = src.lookup("io.github.cadence_music.Cadence", True)
+    schema = src.lookup("io.github.aayush010904.Cadence", True)
     assert schema is not None
     for key in expected_keys:
         assert schema.has_key(key), f"Compiled GSchema missing key: {key}"

@@ -76,7 +76,7 @@ Cadence replaces heavy Electron wrappers with a native GTK4 desktop app that int
 | **Now Playing & Lyrics** | Uncropped aspect-preserving cover art that scales cleanly on window resize, plain clickable Artist and Album links, full-bleed ambient artwork backdrop, opt-in LRCLIB time-synced lyrics with click-to-seek and auto-pause on manual scroll, and dedicated `F11` fullscreen mode. |
 | **Home, Moods & Discovery** | In-place mood filter pills (`All`, `Energize`, `Focus`, `Relax`, `Workout`, `Commute`) that load curated mood playlists and mixes right on Home, Quick Picks grid, horizontal shelves with crisp HiDPI (`2x`) artwork, and instant Artist and Album navigation from any title. |
 | **Adaptive Desktop UI** | Dual `Adw.OverlaySplitView` drawers with multi-tier window breakpoints, Back/Forward navigation history (`Alt+Left` / `Alt+Right`), configurable interface scaling (`85%`–`140%`) and density (`Compact` / `Default`) inside Preferences, plus Follow System, Light, Dark, and OLED True Black (`#000000`) themes. |
-| **Offline & System Integration** | Explicit downloads for tracks, albums, and playlists (pinned against eviction), configurable LRU auto-cache, full MPRIS2 (`org.mpris.MediaPlayer2.cadence`) media keys and desktop widget support, and XDG Background Portal playback when the window closes. |
+| **Offline & System Integration** | Explicit downloads for tracks, albums, and playlists (pinned against eviction), configurable LRU auto-cache, full MPRIS2 (`org.mpris.MediaPlayer2.io.github.aayush010904.Cadence`) media keys and desktop widget support, and XDG Background Portal playback when the window closes. |
 | **Privacy by Default** | Zero telemetry or analytics, opt-in LRCLIB lyrics and ListenBrainz scrobbling (both off by default), `0700`/`0600` XDG storage permissions, GNOME Keyring / KWallet (`libsecret`) credential storage, and automatic secret redaction in logs. |
 
 ```mermaid
@@ -183,8 +183,8 @@ To uninstall while keeping your downloaded music:
 ```bash
 # Build and install user Flatpak
 flatpak-builder --user --install --force-clean \
-  build-flatpak build-aux/flatpak/io.github.cadence_music.Cadence.json
-flatpak run io.github.cadence_music.Cadence
+  build-flatpak build-aux/flatpak/io.github.aayush010904.Cadence.json
+flatpak run io.github.aayush010904.Cadence
 ```
 
 ---
@@ -205,7 +205,7 @@ flowchart TD
 
     subgraph AUDIO["cadence/audio (GStreamer + D-Bus)"]
         AP["AudioPlayer (playbin3, Prefetch, Gapless)"]
-        MP["MprisService (org.mpris.MediaPlayer2.cadence)"]
+        MP["MprisService (org.mpris.MediaPlayer2.io.github.aayush010904.Cadence)"]
     end
 
     subgraph CORE["cadence/core (Pure Python — Zero GTK Imports)"]
@@ -255,8 +255,8 @@ cadence/
     └── views/               # Home, Explore, Search, Library, Artist & Album detail views
 data/
 ├── style.css                # Libadwaita dark/light/OLED stylesheet
-├── io.github.cadence_music.Cadence.gschema.xml
-└── icons/hicolor/scalable/apps/io.github.cadence_music.Cadence.svg
+├── io.github.aayush010904.Cadence.gschema.xml
+└── icons/hicolor/scalable/apps/io.github.aayush010904.Cadence.svg
 ```
 
 ---
@@ -298,7 +298,7 @@ Open **Preferences** (`Ctrl+,` or via the top-right profile menu) to configure:
 
 - **Zero Telemetry:** No analytics, crash reporting, update checks, or background tracking.
 - **Hardened XDG Permissions:** `$XDG_DATA_HOME/cadence`, `$XDG_CACHE_HOME/cadence`, and `$XDG_CONFIG_HOME/cadence` are created with mode `0700`; database files, downloads, and ephemeral cookies enforce mode `0600`.
-- **Credential Storage:** Auth cookies and tokens are stored in **GNOME Keyring** or **KWallet** (`libsecret`, schema `io.github.cadence_music.Cadence`), falling back to a `0600` local file only when no Secret Service daemon is running.
+- **Credential Storage:** Auth cookies and tokens are stored in **GNOME Keyring** or **KWallet** (`libsecret`, schema `io.github.aayush010904.Cadence`), falling back to a `0600` local file only when no Secret Service daemon is running.
 - **Log Redaction:** Cookies, `Authorization`, `SAPISIDHASH`, and ListenBrainz tokens are stripped automatically from logs.
 
 | Outbound Endpoint | Purpose | Default State |

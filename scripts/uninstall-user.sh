@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-APP_ID="io.github.cadence_music.Cadence"
+APP_ID="io.github.aayush010904.Cadence"
 LOCAL_BIN="${XDG_BIN_HOME:-$HOME/.local/bin}"
 LOCAL_DATA="${XDG_DATA_HOME:-$HOME/.local/share}"
 APPS_DIR="$LOCAL_DATA/applications"

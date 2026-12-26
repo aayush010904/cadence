@@ -71,7 +71,7 @@ def test_background_playback_defaults_to_false_and_notifies_when_enabled(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     root = Path(__file__).resolve().parent.parent
-    xml_path = root / "data" / "io.github.cadence_music.Cadence.gschema.xml"
+    xml_path = root / "data" / "io.github.aayush010904.Cadence.gschema.xml"
     tree = ET.parse(xml_path)
     bg_key = tree.find(".//key[@name='background-playback']")
     assert bg_key is not None
@@ -84,7 +84,7 @@ def test_background_playback_defaults_to_false_and_notifies_when_enabled(
         src = Gio.SettingsSchemaSource.new_from_directory(
             str(compiled.parent), Gio.SettingsSchemaSource.get_default(), False
         )
-        schema = src.lookup("io.github.cadence_music.Cadence", True)
+        schema = src.lookup("io.github.aayush010904.Cadence", True)
         assert schema is not None
         key_schema = schema.get_key("background-playback")
         assert key_schema.get_default_value().get_boolean() is False
