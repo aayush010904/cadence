@@ -76,9 +76,6 @@ cp -r /usr/share/cadence "$APPDIR/share/"
 cp -r /usr/share/icons/Adwaita* "$APPDIR/share/icons/"
 # ${SHARUN_DIR} is expanded by the AppImage at launch.
 echo 'CADENCE_GRESOURCE_PATH=${SHARUN_DIR}/share/cadence/cadence.gresource' >> "$APPDIR/.env"
-# Prevent host GTK2/GTK3 theme overrides from clashing with bundled libadwaita.
-echo 'GTK_THEME=' >> "$APPDIR/.env"
-echo 'GTK_MODULES=' >> "$APPDIR/.env"
 
 ./quick-sharun.sh --make-appimage
 mkdir -p "$OUT_DIR"

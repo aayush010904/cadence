@@ -10,6 +10,11 @@ from typing import Any
 
 import gi
 
+# Unset GTK_THEME before Libadwaita initializes: even an empty GTK_THEME=""
+# prevents Adw.init() from setting gtk-theme-name="Adwaita-empty", causing
+# GTK4's legacy Adwaita CSS to layer on top of Libadwaita.
+os.environ.pop("GTK_THEME", None)
+
 gi.require_version("Adw", "1")
 gi.require_version("Gdk", "4.0")
 gi.require_version("Gio", "2.0")

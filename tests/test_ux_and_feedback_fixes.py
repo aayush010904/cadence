@@ -114,13 +114,17 @@ def test_background_playback_defaults_to_false_and_notifies_when_enabled(
     assert notified == [True]
 
 
-def test_appimage_script_sanitizes_host_gtk_theme_and_bundles_pillow() -> None:
+def test_appimage_script_does_not_set_empty_gtk_theme_and_bundles_pillow() -> None:
     build_sh = (
         Path(__file__).resolve().parent.parent / "build-aux" / "appimage" / "build.sh"
     ).read_text(encoding="utf-8")
-    assert "GTK_THEME=" in build_sh
-    assert "GTK_MODULES=" in build_sh
+    assert "GTK_THEME=" not in build_sh
     assert "python-pillow" in build_sh
+
+    main_py = (
+        Path(__file__).resolve().parent.parent / "cadence" / "main.py"
+    ).read_text(encoding="utf-8")
+    assert 'os.environ.pop("GTK_THEME", None)' in main_py
 
 
 def test_search_removed_from_sidebar_constants() -> None:
