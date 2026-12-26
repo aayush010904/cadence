@@ -1,7 +1,9 @@
 name: Packages
 
-# Builds the Flatpak bundle and AppImage for x86_64 and aarch64. Every run keeps them as downloadable
-# artifacts; publishing a GitHub release also attaches them to that release.
+# Builds the Flatpak bundle and AppImage for x86_64 and aarch64. Every run keeps
+# them as downloadable artifacts; publishing a GitHub release also attaches them
+# to that release. A failed aarch64 build is left out of the release instead of
+# blocking the x86_64 packages.
 on:
   push:
     branches: [main]
@@ -31,6 +33,7 @@ jobs:
           - arch: aarch64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.arch == 'aarch64' }}
     timeout-minutes: 60
     container:
       image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-50
@@ -54,11 +57,12 @@ jobs:
           - arch: x86_64
             runner: ubuntu-latest
             image: docker.io/library/archlinux:latest
-          # The official Arch Linux image is x86_64 only.
+          # The official Arch Linux image is x86_64 only. Pinned to v2026.12.25.
           - arch: aarch64
             runner: ubuntu-24.04-arm
-            image: ghcr.io/pkgforge-dev/archlinux:latest
+            image: ghcr.io/pkgforge-dev/archlinux@sha256:997ea227ce6a9c56b70a27384e5e0660abb3c7cb7779163f8d4e61c888a5fed5
     runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.arch == 'aarch64' }}
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

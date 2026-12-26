@@ -21,7 +21,7 @@ Thank you for helping improve **Cadence**! Whether you're testing on a new Linux
 
 ## Packaging & Releases
 
-The [`Packages`](.github/workflows/packages.yml) workflow builds the Flatpak bundle and AppImage, for x86_64 and aarch64, on every pull request and push to `main`; download them from the run's **Artifacts**. Publishing a GitHub release builds them from its tag and attaches all four files, plus `SHA256SUMS`, to that release.
+The [`Packages`](.github/workflows/packages.yml) workflow builds the Flatpak bundle and AppImage, for x86_64 and aarch64, on every pull request and push to `main`; download them from the run's **Artifacts**. Publishing a GitHub release builds them from its tag and attaches all four files, plus `SHA256SUMS`, to that release. If an aarch64 build fails, the release still gets the x86_64 packages.
 
 To build the AppImage locally, see the `podman` commands at the top of [`build-aux/appimage/build.sh`](build-aux/appimage/build.sh) and [`smoke-test.sh`](build-aux/appimage/smoke-test.sh).
 
